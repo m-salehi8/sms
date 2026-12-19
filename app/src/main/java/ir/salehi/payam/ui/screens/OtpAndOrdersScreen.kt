@@ -214,7 +214,15 @@ private fun OtpVaultCard(
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (isFresh) "Fresh" else "Expired",
+                        text = if (isFresh) {
+                            PersianFormatters.formatOtpElapsedBadge(
+                                timestamp = sms.timestamp,
+                                isRtl = display.isRtl,
+                                usePersianDigits = display.usePersianDigits
+                            )
+                        } else {
+                            if (display.isRtl) "منقضی" else "Expired"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = accent
                     )
@@ -392,6 +400,25 @@ private fun OrderTrackerCard(
                 }
             }
 
+            if (!sms.utilityBillId.isNullOrBlank() || !sms.utilityPaymentId.isNullOrBlank()) {
+                UtilityIdCopyRow(
+                    label = if (display.isRtl) "شناسه قبض" else "Bill ID",
+                    value = sms.utilityBillId.orEmpty(),
+                    accent = OrderViolet,
+                    onCopiedFeedback = onCopiedFeedback,
+                    testTagName = "copy_bill_${sms.id}"
+                )
+                if (!sms.utilityPaymentId.isNullOrBlank()) {
+                    UtilityIdCopyRow(
+                        label = if (display.isRtl) "شناسه پرداخت" else "Payment ID",
+                        value = sms.utilityPaymentId.orEmpty(),
+                        accent = OrderViolet,
+                        onCopiedFeedback = onCopiedFeedback,
+                        testTagName = "copy_pay_${sms.id}"
+                    )
+                }
+            }
+
             if (!sms.trackingCode.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
@@ -435,5 +462,39 @@ private fun OrderTrackerCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun UtilityIdCopyRow(
+    label: String,
+    value: String,
+    accent: androidx.compose.ui.graphics.Color,
+    onCopiedFeedback: (String) -> Unit,
+    testTagName: String
+) {
+    if (value.isBlank()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(PayamYarTokens.Colors.SurfaceElevated)
+            .border(1.dp, PayamYarTokens.Colors.HairlineBorder, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+            LtrMonoCodeText(code = value, color = accent, fontSizeSp = 16, letterSpacingSp = 1f)
+        }
+        QuickCopyButton(
+            textToCopy = value,
+            copyLabel = label,
+            accentColor = accent,
+            onCopiedFeedback = onCopiedFeedback,
+            buttonText = "Copy",
+            testTagName = testTagName
+        )
     }
 }

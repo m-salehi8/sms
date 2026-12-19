@@ -31,6 +31,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
+import ir.salehi.payam.data.local.SpamBlocklistEntity
+import ir.salehi.payam.data.local.SpamBlocklistType
+import ir.salehi.payam.data.spam.SpamOptOutHelper
+import ir.salehi.payam.ui.screens.spam.SpamBlocklistPanel
 import ir.salehi.payam.ui.components.EmptyCategoryCard
 import ir.salehi.payam.ui.components.HairlineCard
 import ir.salehi.payam.ui.components.SectionLabelHeader
@@ -47,6 +51,10 @@ import ir.salehi.payam.ui.util.PersianFormatters
 @Composable
 fun SpamScreen(
     spams: List<ClassifiedSmsEntity>,
+    blocklist: List<SpamBlocklistEntity>,
+    onAddBlocklistEntry: (SpamBlocklistType, String) -> Unit,
+    onRemoveBlocklistEntry: (Long) -> Unit,
+    onOptOut11: (String, String) -> Unit,
     onOpenDetail: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -57,6 +65,14 @@ fun SpamScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item(key = "spam_blocklist") {
+            SpamBlocklistPanel(
+                entries = blocklist,
+                onAdd = onAddBlocklistEntry,
+                onRemove = onRemoveBlocklistEntry
+            )
+        }
+
         item(key = "spam_summary") {
             HairlineCard {
                 Row(
@@ -154,6 +170,15 @@ fun SpamScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (SpamOptOutHelper.containsOptOut11(spam.body)) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                onOptOut11(spam.senderAddress, spam.senderName)
+                            }
+                        ) {
+                            Text(text = if (display.isRtl) "لغو ۱۱" else "Opt-out لغو11")
+                        }
+                    }
                 }
                 HorizontalDivider(
                     color = PayamYarTokens.Colors.HairlineDivider,

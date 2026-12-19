@@ -65,6 +65,8 @@ import ir.salehi.payam.ui.util.PersianFormatters
 fun DiscountsScreen(
     discounts: List<ClassifiedSmsEntity>,
     showUsedCoupons: Boolean,
+    hideExpiredOffers: Boolean,
+    onToggleHideExpired: () -> Unit,
     onToggleShowUsed: () -> Unit,
     onToggleUsed: (Long, Boolean) -> Unit,
     onOpenDetail: (Long) -> Unit,
@@ -99,6 +101,26 @@ fun DiscountsScreen(
                         color = TextSecondary
                     )
                 }
+                FilterChip(
+                    selected = hideExpiredOffers,
+                    onClick = onToggleHideExpired,
+                    label = { Text(if (display.isRtl) "پنهان‌کردن منقضی" else "Hide expired") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = PayamYarTokens.Colors.SurfaceCard,
+                        selectedContainerColor = DiscountAmberContainer,
+                        labelColor = TextSecondary,
+                        selectedLabelColor = DiscountAmber
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = hideExpiredOffers,
+                        borderColor = PayamYarTokens.Colors.HairlineBorder,
+                        selectedBorderColor = DiscountAmber.copy(alpha = 0.50f)
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("toggle_hide_expired_chip")
+                )
                 FilterChip(
                     selected = showUsedCoupons,
                     onClick = onToggleShowUsed,

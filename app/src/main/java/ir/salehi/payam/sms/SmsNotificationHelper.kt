@@ -25,6 +25,7 @@ import ir.salehi.payam.R
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
 import ir.salehi.payam.data.local.PayamYarDatabase
 import ir.salehi.payam.data.model.SmsCategory
+import ir.salehi.payam.data.prefs.PayamSecurityPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -151,10 +152,15 @@ object SmsNotificationHelper {
             .setKey(sms.senderAddress)
             .build()
 
-        val lockscreenPrivate = category == SmsCategory.OTP ||
+        val hideBodyOnLockScreen = PayamSecurityPrefs(context).hideNotificationBodyOnLockScreen
+        val senderOnlyTitle = sms.senderName.ifBlank { sms.senderAddress }
+        val lockscreenPrivate = hideBodyOnLockScreen ||
+            category == SmsCategory.OTP ||
             category == SmsCategory.BANKING ||
             category == SmsCategory.PERSONAL
-        val publicPreview = if (lockscreenPrivate) {
+        val publicPreview = if (hideBodyOnLockScreen) {
+            senderOnlyTitle
+        } else if (lockscreenPrivate) {
             when (category) {
                 SmsCategory.OTP -> "New verification code"
                 SmsCategory.BANKING -> "New bank alert"
@@ -164,9 +170,10 @@ object SmsNotificationHelper {
             sms.body
         }
 
+        val notificationBody = if (hideBodyOnLockScreen) senderOnlyTitle else sms.body
         val messagingStyle = NotificationCompat.MessagingStyle(senderPerson)
-            .setConversationTitle(sms.senderName.ifBlank { sms.senderAddress })
-            .addMessage(sms.body, sms.timestamp, senderPerson)
+            .setConversationTitle(senderOnlyTitle)
+            .addMessage(notificationBody, sms.timestamp, senderPerson)
 
         val accentColor = ContextCompat.getColor(context, R.color.notification_accent)
 

@@ -84,6 +84,7 @@ fun NewMessageScreen(
     onRequestContactsPermission: () -> Unit,
     onSendClick: (recipientNumber: String, recipientName: String, body: String) -> Unit,
     onBack: () -> Unit,
+    onScheduleClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -399,6 +400,7 @@ fun NewMessageScreen(
                 isSending = isSending,
                 canSend = hasValidRecipient && bodyText.isNotBlank() && !isSending,
                 onSendClick = { onSendClick(effectiveNumber, effectiveName, bodyText) },
+                onScheduleClick = if (hasValidRecipient && bodyText.isNotBlank()) onScheduleClick else null,
                 inputTestTag = "new_msg_body_input",
                 sendTestTag = "new_msg_send_button"
             )

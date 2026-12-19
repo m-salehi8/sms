@@ -18,7 +18,8 @@ fun ChatComposerBar(
     onAttachClick: (() -> Unit)? = null,
     availableSimLines: List<SimLine> = emptyList(),
     selectedSubscriptionId: Int? = null,
-    onSelectSim: ((Int?) -> Unit)? = null
+    onSelectSim: ((Int?) -> Unit)? = null,
+    onScheduleClick: (() -> Unit)? = null
 ) {
     MessageComposerBar(
         text = text,
@@ -32,6 +33,7 @@ fun ChatComposerBar(
         onAttachClick = onAttachClick,
         availableSimLines = availableSimLines,
         selectedSubscriptionId = selectedSubscriptionId,
-        onSelectSim = onSelectSim
+        onSelectSim = onSelectSim,
+        onScheduleClick = onScheduleClick
     )
 }
