@@ -3,6 +3,7 @@ package ir.salehi.payam.sms
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
@@ -153,12 +154,40 @@ class SmsContentReader(private val context: Context) {
                 put(Telephony.Sms.READ, 1)
                 put(Telephony.Sms.SEEN, 1)
             }
-            context.contentResolver.update(
+            val updated = context.contentResolver.update(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 values,
                 "${Telephony.Sms.ADDRESS} = ? AND ${Telephony.Sms.READ} = 0",
                 arrayOf(senderAddress)
             )
+            if (updated > 0) return@runCatching
+
+            // Address formats can differ (+98 vs 0). Match unread inbox rows canonically.
+            context.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS),
+                "${Telephony.Sms.READ} = 0",
+                null,
+                null
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(Telephony.Sms._ID)
+                val addrIdx = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                val ids = mutableListOf<Long>()
+                while (cursor.moveToNext()) {
+                    val rowAddress = if (addrIdx >= 0) cursor.getString(addrIdx).orEmpty() else ""
+                    if (idIdx >= 0 && SmsAddressUtils.matches(rowAddress, senderAddress)) {
+                        ids.add(cursor.getLong(idIdx))
+                    }
+                }
+                ids.forEach { id ->
+                    context.contentResolver.update(
+                        Telephony.Sms.Inbox.CONTENT_URI,
+                        values,
+                        "${Telephony.Sms._ID} = ?",
+                        arrayOf(id.toString())
+                    )
+                }
+            }
         }
     }
 
@@ -175,6 +204,13 @@ class SmsContentReader(private val context: Context) {
                 "${Telephony.Sms.READ} = 0",
                 null
             )
+        }
+    }
+
+    fun createAddContactIntent(phoneNumber: String): Intent {
+        return Intent(Intent.ACTION_INSERT).apply {
+            type = ContactsContract.Contacts.CONTENT_TYPE
+            putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
         }
     }
 

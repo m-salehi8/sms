@@ -6,7 +6,6 @@
         android:name="android.hardware.telephony"
         android:required="false" />
 
-    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -84,6 +83,33 @@
         <receiver
             android:name=".sms.CopyCodeActionReceiver"
             android:exported="false" />
+
+        <!-- Notification Mark as Read action -->
+        <receiver
+            android:name=".sms.MarkAsReadActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ir.salehi.payam.sms.MARK_AS_READ" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".sms.NotificationReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ir.salehi.payam.sms.DIRECT_REPLY" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Outgoing SMS send/delivery status -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ir.salehi.payam.sms.SMS_SENT" />
+                <action android:name="ir.salehi.payam.sms.SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Required quick-response service for Default SMS App eligibility -->
         <service

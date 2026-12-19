@@ -133,14 +133,12 @@ fun DiscountsScreen(
             }
         } else {
             itemsIndexed(displayed, key = { _, it -> "discount_${it.id}" }) { index, coupon ->
-                StaggeredEntrance(index = index) {
-                    CouponTicketCard(
-                        sms = coupon,
-                        onToggleUsed = { onToggleUsed(coupon.id, !coupon.isCouponUsed) },
-                        onOpenDetail = { onOpenDetail(coupon.id) },
-                        onCopiedFeedback = onCopiedFeedback
-                    )
-                }
+                CouponTicketCard(
+                    sms = coupon,
+                    onToggleUsed = { onToggleUsed(coupon.id, !coupon.isCouponUsed) },
+                    onOpenDetail = { onOpenDetail(coupon.id) },
+                    onCopiedFeedback = onCopiedFeedback
+                )
             }
         }
 

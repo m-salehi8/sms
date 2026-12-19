@@ -69,7 +69,7 @@ import ir.salehi.payam.ui.theme.PersonalSky
 import ir.salehi.payam.ui.theme.TextMuted
 import ir.salehi.payam.ui.theme.TextPrimary
 import ir.salehi.payam.ui.theme.TextSecondary
-import ir.salehi.payam.ui.screens.conversation.ChatComposerBar
+import ir.salehi.payam.ui.screens.ChatComposerBar
 import ir.salehi.payam.ui.screens.inbox.senderAvatarColor
 
 @Composable
@@ -122,7 +122,7 @@ fun NewMessageScreen(
         ) {
             // Top Header
             Surface(
-                color = PayamYarTokens.Colors.SurfaceCard.copy(alpha = 0.90f),
+                color = PayamYarTokens.Colors.SurfaceCard,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {

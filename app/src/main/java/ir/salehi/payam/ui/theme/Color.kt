@@ -5,67 +5,64 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Extracted design tokens matching the Dark Mode Showcase visual language.
- * All theme values live here so colors, radii, spacing, and borders can be
- * tuned from a single source of truth.
+ * Telegram iOS night tokens: black chat list, iOS grouped surfaces,
+ * Telegram blue accent, and classic incoming/outgoing bubbles.
  */
 object PayamYarTokens {
 
     object Colors {
-        // Deep OLED navy-to-black vertical backdrop
-        val BgTop = Color(0xFF050814)
-        val BgMid = Color(0xFF070F24)
-        val BgBottom = Color(0xFF0B1A3A)
+        val BgTop = Color(0xFF000000)
+        val BgMid = Color(0xFF000000)
+        val BgBottom = Color(0xFF0E1621)
+        val ChatWallpaper = Color(0xFF0E1621)
 
-        // Near-black surfaces & cards (no heavy shadows, crisp hairline borders)
-        val SurfaceCard = Color(0xFF0B0E14)
-        val SurfaceCardAlt = Color(0xFF0E1220)
-        val SurfaceElevated = Color(0xFF131826)
-        val SurfacePill = Color(0xFF171D2E)
-        val SurfaceFloatingBar = Color(0xEE0B0F1A)
+        val SurfaceCard = Color(0xFF1C1C1E)
+        val SurfaceCardAlt = Color(0xFF2C2C2E)
+        val SurfaceElevated = Color(0xFF2C2C2E)
+        val SurfacePill = Color(0xFF3A3A3C)
+        val SurfaceFloatingBar = Color(0xF21C1C1E)
+        val SearchField = Color(0xFF1C1C1E)
 
-        // 1px hairline borders (~6-8% white opacity)
-        val HairlineBorder = Color(0x14FFFFFF) // ~8% white
-        val HairlineDivider = Color(0x10FFFFFF) // ~6% white
-        val HairlineBorderStrong = Color(0x24FFFFFF) // ~14% white
+        val HairlineBorder = Color(0x33FFFFFF)
+        val HairlineDivider = Color(0xFF38383A)
+        val HairlineBorderStrong = Color(0x4DFFFFFF)
 
-        // Primary vivid electric blue accent
-        val AccentBlue = Color(0xFF3D5AFE)
-        val AccentBlueBright = Color(0xFF5C76FF)
-        val AccentBlueSoft = Color(0x263D5AFE)
+        val AccentBlue = Color(0xFF2AABEE)
+        val AccentBlueBright = Color(0xFF64D2FF)
+        val AccentBlueSoft = Color(0x332AABEE)
 
-        // Secondary accents used sparingly for category icons, chips & status dots
-        val AccentPurple = Color(0xFF9333EA)
-        val AccentViolet = Color(0xFFA855F7)
-        val AccentTeal = Color(0xFF14B8A6)
-        val AccentCyan = Color(0xFF06B6D4)
-        val AccentAmber = Color(0xFFF59E0B)
-        val AccentGreen = Color(0xFF22C55E)
-        val AccentEmerald = Color(0xFF10B981)
-        val AccentRose = Color(0xFFF43F5E)
+        val AccentPurple = Color(0xFFBF5AF2)
+        val AccentViolet = Color(0xFFBF5AF2)
+        val AccentTeal = Color(0xFF64D2FF)
+        val AccentCyan = Color(0xFF64D2FF)
+        val AccentAmber = Color(0xFFFFD60A)
+        val AccentGreen = Color(0xFF30D158)
+        val AccentEmerald = Color(0xFF30D158)
+        val AccentRose = Color(0xFFFF453A)
 
-        // Typography hierarchy
-        val TextPrimary = Color(0xFFF8FAFC)
-        val TextSecondary = Color(0xFF94A3B8)
-        val TextMuted = Color(0xFF64748B)
-        val TextSectionHeader = Color(0xFF7B8BA6)
+        val TextPrimary = Color(0xFFFFFFFF)
+        val TextSecondary = Color(0xFF8E8E93)
+        val TextMuted = Color(0xFF8E8E93)
+        val TextSectionHeader = Color(0xFF8E8E93)
 
-        // Chat bubbles
-        val SentBubble = Color(0xFF3D5AFE)
+        val SentBubble = Color(0xFF2B5278)
         val SentBubbleText = Color(0xFFFFFFFF)
-        val ReceivedBubble = Color(0xFF101522)
-        val ReceivedBubbleText = Color(0xFFF1F5F9)
+        val ReceivedBubble = Color(0xFF212121)
+        val ReceivedBubbleText = Color(0xFFFFFFFF)
+        val UnreadBadge = Color(0xFF2AABEE)
+        val TabBar = Color(0xF21C1C1E)
     }
 
     object Radii {
-        val Card: Dp = 18.dp
-        val CardLarge: Dp = 20.dp
-        val Bubble: Dp = 20.dp
-        val BubbleTail: Dp = 6.dp
-        val Chip: Dp = 14.dp
+        val Card: Dp = 12.dp
+        val CardLarge: Dp = 14.dp
+        val Bubble: Dp = 18.dp
+        val BubbleTail: Dp = 4.dp
+        val Chip: Dp = 16.dp
         val Pill: Dp = 999.dp
-        val FloatingBar: Dp = 26.dp
-        val Sheet: Dp = 24.dp
+        val FloatingBar: Dp = 0.dp
+        val Sheet: Dp = 14.dp
+        val Search: Dp = 10.dp
     }
 
     object Spacing {
@@ -75,12 +72,11 @@ object PayamYarTokens {
         val Md: Dp = 16.dp
         val Lg: Dp = 20.dp
         val Xl: Dp = 24.dp
-        val SectionGap: Dp = 20.dp
-        val TouchTargetMin: Dp = 48.dp
+        val SectionGap: Dp = 16.dp
+        val TouchTargetMin: Dp = 44.dp
     }
 }
 
-// Preserved semantic aliases for seamless compatibility across all screens
 val ObsidianBackground = PayamYarTokens.Colors.BgTop
 val ObsidianSurface = PayamYarTokens.Colors.SurfaceCard
 val ObsidianSurfaceElevated = PayamYarTokens.Colors.SurfaceElevated
@@ -88,36 +84,33 @@ val ObsidianSurfaceHighest = PayamYarTokens.Colors.SurfacePill
 val ObsidianBorder = PayamYarTokens.Colors.HairlineBorder
 val ObsidianBorderSubtle = PayamYarTokens.Colors.HairlineDivider
 
-// Typography Hierarchy
 val TextPrimary = PayamYarTokens.Colors.TextPrimary
 val TextSecondary = PayamYarTokens.Colors.TextSecondary
 val TextMuted = PayamYarTokens.Colors.TextMuted
 
-// Primary Brand Accent (Vivid Electric Blue)
 val BrandPrimary = PayamYarTokens.Colors.AccentBlue
 val BrandPrimaryContainer = PayamYarTokens.Colors.AccentBlueSoft
 val BrandOnPrimary = Color(0xFFFFFFFF)
 
-// Purposeful Category Accents
 val DiscountAmber = PayamYarTokens.Colors.AccentAmber
-val DiscountAmberContainer = Color(0x24F59E0B)
+val DiscountAmberContainer = Color(0x24FFD60A)
 
 val BankIndigo = PayamYarTokens.Colors.AccentBlueBright
 val BankDepositEmerald = PayamYarTokens.Colors.AccentEmerald
-val BankDepositContainer = Color(0x2210B981)
+val BankDepositContainer = Color(0x2230D158)
 val BankWithdrawalRose = PayamYarTokens.Colors.AccentRose
-val BankWithdrawalContainer = Color(0x22F43F5E)
+val BankWithdrawalContainer = Color(0x22FF453A)
 
 val OtpCyan = PayamYarTokens.Colors.AccentTeal
-val OtpCyanContainer = Color(0x2214B8A6)
+val OtpCyanContainer = Color(0x2264D2FF)
 
 val OrderViolet = PayamYarTokens.Colors.AccentViolet
-val OrderVioletContainer = Color(0x22A855F7)
+val OrderVioletContainer = Color(0x22BF5AF2)
 
 val PersonalSky = PayamYarTokens.Colors.AccentBlueBright
-val PersonalSkyContainer = Color(0x225C76FF)
+val PersonalSkyContainer = Color(0x2264D2FF)
 
-val SpamSlate = Color(0xFF64748B)
-val SpamSlateContainer = Color(0x2264748B)
+val SpamSlate = Color(0xFF8E8E93)
+val SpamSlateContainer = Color(0x228E8E93)
 
 val SelectionGreen = PayamYarTokens.Colors.AccentGreen

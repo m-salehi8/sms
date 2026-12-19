@@ -160,9 +160,9 @@ fun SectionLabelHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (isRtl) title else title.uppercase(),
+            text = title,
             style = MaterialTheme.typography.labelMedium.copy(
-                letterSpacing = if (isRtl) 0.sp else 1.4.sp,
+                letterSpacing = 0.sp,
                 fontWeight = FontWeight.SemiBold
             ),
             color = PayamYarTokens.Colors.TextSectionHeader,
@@ -229,10 +229,11 @@ fun AnimatedSelectionCheck(
 
 @Composable
 fun SourcePill(source: ClassificationSource, modifier: Modifier = Modifier) {
-    val (label, tint, bg) = when (source) {
-        ClassificationSource.GEMINI -> Triple("AI", BrandPrimary, BrandPrimaryContainer)
+    val normalized = if (source == ClassificationSource.GEMINI) ClassificationSource.LOCAL else source
+    val (label, tint, bg) = when (normalized) {
         ClassificationSource.MANUAL -> Triple("Manual", DiscountAmber, DiscountAmberContainer)
         ClassificationSource.LOCAL -> Triple("Local", TextSecondary, ObsidianSurfaceElevated)
+        else -> Triple("Local", TextSecondary, ObsidianSurfaceElevated)
     }
     Row(
         modifier = modifier
@@ -243,14 +244,6 @@ fun SourcePill(source: ClassificationSource, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        if (source == ClassificationSource.GEMINI) {
-            Icon(
-                imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = "AI classified",
-                tint = tint,
-                modifier = Modifier.size(11.dp)
-            )
-        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,

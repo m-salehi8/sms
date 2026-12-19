@@ -15,32 +15,23 @@ val VazirmatnFontFamily = FontFamily(
     Font(R.font.vazirmatn, FontWeight.Bold)
 )
 
-val InterFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold),
-    Font(R.font.inter, FontWeight.Bold)
-)
+/** System fonts keep the APK smaller; Vazirmatn stays bundled for Persian SMS bodies. */
+val LatinUiFontFamily = FontFamily.SansSerif
+val MonoCodeFontFamily = FontFamily.Monospace
 
-val JetBrainsMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.Bold)
-)
+val InterFontFamily get() = LatinUiFontFamily
 
-/**
- * Builds the Material 3 Typography scale.
- * Uses Vazirmatn for Persian/RTL readability and Inter for clean Latin & numerals.
- */
+val JetBrainsMonoFontFamily get() = MonoCodeFontFamily
+
 fun buildPayamYarTypography(preferPersianFont: Boolean = false): Typography {
-    val primaryFamily = if (preferPersianFont) VazirmatnFontFamily else InterFontFamily
+    val primaryFamily = if (preferPersianFont) VazirmatnFontFamily else LatinUiFontFamily
     return Typography(
         displaySmall = TextStyle(
             fontFamily = primaryFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            letterSpacing = (-0.5).sp
+            fontSize = 34.sp,
+            lineHeight = 41.sp,
+            letterSpacing = 0.37.sp
         ),
         headlineLarge = TextStyle(
             fontFamily = primaryFamily,

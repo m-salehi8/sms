@@ -9,7 +9,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
-import ir.salehi.payam.ai.configureAppCheck
 import ir.salehi.payam.data.local.PayamYarDatabase
 import ir.salehi.payam.data.repository.SmsRepository
 import ir.salehi.payam.sms.SmsContentReader
@@ -26,7 +25,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configureAppCheck(this, intent)
         SmsNotificationHelper.ensureChannels(this)
 
         enableEdgeToEdge(
@@ -40,6 +38,7 @@ class MainActivity : ComponentActivity() {
         val repository = SmsRepository(
             context = applicationContext,
             smsDao = database.smsDao(),
+            threadDao = database.threadDao(),
             smsContentReader = smsReader,
             smsSender = smsSender
         )

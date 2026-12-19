@@ -15,9 +15,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -30,9 +27,9 @@ import androidx.compose.ui.unit.dp
  */
 @Immutable
 data class DisplaySettings(
-    val isRtl: Boolean = false,
-    val usePersianDigits: Boolean = false,
-    val useJalaliCalendar: Boolean = false,
+    val isRtl: Boolean = true,
+    val usePersianDigits: Boolean = true,
+    val useJalaliCalendar: Boolean = true,
     val reduceMotion: Boolean = false
 )
 
@@ -119,43 +116,26 @@ fun PayamYarTheme(
 }
 
 /**
- * OLED-friendly deep navy-to-black vertical gradient backdrop with an ultra-subtle
- * top-corner ambient aurora highlight matching the dark showcase aesthetic.
+ * Solid Telegram iOS night backdrop. Gradients and glow are omitted so weak
+ * phones skip extra GPU layers on every frame.
  */
 @Composable
 fun MidnightGradientBackdrop(
     modifier: Modifier = Modifier,
     ambientAccent: Color = PayamYarTokens.Colors.AccentBlue,
-    showTopGlow: Boolean = true,
+    showTopGlow: Boolean = false,
+    chatWallpaper: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val background = if (chatWallpaper) {
+        PayamYarTokens.Colors.ChatWallpaper
+    } else {
+        PayamYarTokens.Colors.BgTop
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to PayamYarTokens.Colors.BgTop,
-                        0.45f to PayamYarTokens.Colors.BgMid,
-                        1.0f to PayamYarTokens.Colors.BgBottom
-                    )
-                )
-            )
-            .drawBehind {
-                if (showTopGlow) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                ambientAccent.copy(alpha = 0.11f),
-                                PayamYarTokens.Colors.AccentPurple.copy(alpha = 0.04f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.05f),
-                            radius = size.width * 0.95f
-                        )
-                    )
-                }
-            },
+            .background(background),
         content = content
     )
 }
