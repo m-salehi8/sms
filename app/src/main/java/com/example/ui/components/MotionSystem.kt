@@ -88,7 +88,7 @@ object MotionTokens {
     const val MICRO_DURATION_MS = 150
     const val TRANSITION_DURATION_MS = 300
     const val STAGGER_DELAY_MS = 35L
-    const val MAX_STAGGER_INDEX = 10
+    const val MAX_STAGGER_INDEX = 4
 
     fun <T> standardSpring(reduceMotion: Boolean): androidx.compose.animation.core.FiniteAnimationSpec<T> =
         if (reduceMotion) snap() else spring(
