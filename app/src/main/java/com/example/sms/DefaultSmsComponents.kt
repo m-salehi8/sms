@@ -10,6 +10,8 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 private const val TAG = "DefaultSmsComponents"
@@ -29,6 +31,8 @@ class MmsDeliverReceiver : BroadcastReceiver() {
  * so Android recognizes PayamYar as an eligible Default SMS Application.
  */
 class HeadlessSmsSendService : Service() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -37,18 +41,26 @@ class HeadlessSmsSendService : Service() {
             val recipients = extractRecipients(intent.data)
             if (message.isNotBlank() && recipients.isNotEmpty()) {
                 val sender = SmsSender(applicationContext)
-                CoroutineScope(Dispatchers.IO).launch {
-                    recipients.forEach { recipient ->
-                        runCatching { sender.sendSms(recipient, recipient, message) }
-                            .onFailure { Log.e(TAG, "Quick response failed", it) }
+                serviceScope.launch {
+                    try {
+                        recipients.forEach { recipient ->
+                            runCatching { sender.sendSms(recipient, recipient, message) }
+                                .onFailure { Log.e(TAG, "Quick response failed", it) }
+                        }
+                    } finally {
+                        stopSelf(startId)
                     }
-                    stopSelf(startId)
                 }
                 return START_NOT_STICKY
             }
         }
         stopSelf(startId)
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
     }
 
     private fun extractRecipients(uri: Uri?): List<String> {

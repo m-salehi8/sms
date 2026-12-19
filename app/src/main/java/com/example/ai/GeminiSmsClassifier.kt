@@ -24,8 +24,8 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 private const val TAG = "GeminiSmsClassifier"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 8_000L
+private const val FALLBACK_TIMEOUT_MS = 8_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -160,12 +160,28 @@ class GeminiSmsClassifier {
             }
             Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw e
+        }
     }
 
     suspend fun classifyBatch(messages: List<ClassifiedSmsEntity>): List<ClassifiedSmsEntity> {
         if (messages.isEmpty()) return emptyList()
 
+        return try {
+            classifyBatchInternal(messages)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini classification failed; keeping local parser results", e)
+            messages
+        }
+    }
+
+    private suspend fun classifyBatchInternal(messages: List<ClassifiedSmsEntity>): List<ClassifiedSmsEntity> {
         val promptBuilder = StringBuilder("Classify and extract structured data for these SMS messages:\n")
         messages.forEach { msg ->
             promptBuilder.append("---\n")
@@ -186,7 +202,8 @@ class GeminiSmsClassifier {
         }
 
         if (jsonString.isBlank()) {
-            throw IllegalStateException("پاسخ هوش مصنوعی خالی بود.")
+            Log.w(TAG, "Gemini returned an empty payload; keeping local parser results")
+            return messages
         }
 
         val root = JSONObject(jsonString)
@@ -231,7 +248,7 @@ class GeminiSmsClassifier {
                 )
             )
         }
-        return updated
+        return updated.ifEmpty { messages }
     }
 
     private fun JSONObject.optNullableString(key: String): String? {

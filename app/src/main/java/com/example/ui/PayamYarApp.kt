@@ -166,9 +166,9 @@ fun PayamYarApp(viewModel: SmsViewModel) {
     var displaySettings by remember {
         mutableStateOf(
             DisplaySettings(
-                isRtl = uiPrefs.getBoolean(KEY_RTL, false),
-                usePersianDigits = uiPrefs.getBoolean(KEY_PERSIAN_DIGITS, false),
-                useJalaliCalendar = uiPrefs.getBoolean(KEY_JALALI, false),
+                isRtl = uiPrefs.getBoolean(KEY_RTL, true),
+                usePersianDigits = uiPrefs.getBoolean(KEY_PERSIAN_DIGITS, true),
+                useJalaliCalendar = uiPrefs.getBoolean(KEY_JALALI, true),
                 reduceMotion = uiPrefs.getBoolean(KEY_REDUCE_MOTION, false)
             )
         )

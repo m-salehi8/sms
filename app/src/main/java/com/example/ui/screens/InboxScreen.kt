@@ -68,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -80,12 +81,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ClassifiedSmsEntity
 import com.example.data.model.SmsCategory
+import com.example.sms.SmsAddressUtils
 import com.example.ui.ConversationThread
 import com.example.ui.PayamYarUiState
 import com.example.ui.components.AnimatedSelectionCheck
@@ -216,18 +220,12 @@ fun InboxScreen(
                     )
                 }
             } else {
-                item(key = "search_results_card") {
+                items(
+                    items = uiState.allMessages,
+                    key = { sms -> "search_msg_${sms.id}" }
+                ) { sms ->
                     HairlineCard {
-                        uiState.allMessages.forEachIndexed { idx, sms ->
-                            SearchMatchRow(sms = sms, onClick = { onOpenDetail(sms.id) })
-                            if (idx < uiState.allMessages.lastIndex) {
-                                HorizontalDivider(
-                                    color = PayamYarTokens.Colors.HairlineDivider,
-                                    thickness = 0.7.dp,
-                                    modifier = Modifier.padding(horizontal = 14.dp)
-                                )
-                            }
-                        }
+                        SearchMatchRow(sms = sms, onClick = { onOpenDetail(sms.id) })
                     }
                 }
             }
@@ -553,13 +551,22 @@ fun InboxScreen(
                 )
             }
         } else {
-            // Grouped Card 1: PINNED
             if (pinnedList.isNotEmpty()) {
                 item(key = "section_pinned") {
-                    ConversationSectionCard(
-                        sectionTitle = if (isRtl) "سنجاق‌شده" else "PINNED",
-                        threads = pinnedList,
-                        staggerOffset = 0,
+                    SectionLabelHeader(
+                        title = if (isRtl) "سنجاق‌شده" else "PINNED",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+                itemsIndexed(
+                    items = pinnedList,
+                    key = { _, thread -> "inbox_pinned_${thread.senderAddress}" }
+                ) { idx, thread ->
+                    InboxThreadRow(
+                        thread = thread,
+                        indexInSection = idx,
+                        sectionSize = pinnedList.size,
+                        staggerIndex = idx,
                         isSelectionMode = isSelectionMode,
                         selectedSenders = selectedSenders,
                         pinnedSenders = pinnedSenders,
@@ -576,13 +583,22 @@ fun InboxScreen(
                 }
             }
 
-            // Grouped Card 2: RECENT (Last 24 hours)
             if (recentList.isNotEmpty()) {
                 item(key = "section_recent") {
-                    ConversationSectionCard(
-                        sectionTitle = if (isRtl) "اخیر" else "RECENT",
-                        threads = recentList,
-                        staggerOffset = pinnedList.size,
+                    SectionLabelHeader(
+                        title = if (isRtl) "اخیر" else "RECENT",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+                itemsIndexed(
+                    items = recentList,
+                    key = { _, thread -> "inbox_recent_${thread.senderAddress}" }
+                ) { idx, thread ->
+                    InboxThreadRow(
+                        thread = thread,
+                        indexInSection = idx,
+                        sectionSize = recentList.size,
+                        staggerIndex = pinnedList.size + idx,
                         isSelectionMode = isSelectionMode,
                         selectedSenders = selectedSenders,
                         pinnedSenders = pinnedSenders,
@@ -599,13 +615,22 @@ fun InboxScreen(
                 }
             }
 
-            // Grouped Card 3: ALL
             if (allOtherList.isNotEmpty()) {
                 item(key = "section_all") {
-                    ConversationSectionCard(
-                        sectionTitle = if (isRtl) "همه پیام‌ها" else "ALL",
-                        threads = allOtherList,
-                        staggerOffset = pinnedList.size + recentList.size,
+                    SectionLabelHeader(
+                        title = if (isRtl) "همه پیام‌ها" else "ALL",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+                itemsIndexed(
+                    items = allOtherList,
+                    key = { _, thread -> "inbox_all_${thread.senderAddress}" }
+                ) { idx, thread ->
+                    InboxThreadRow(
+                        thread = thread,
+                        indexInSection = idx,
+                        sectionSize = allOtherList.size,
+                        staggerIndex = pinnedList.size + recentList.size + idx,
                         isSelectionMode = isSelectionMode,
                         selectedSenders = selectedSenders,
                         pinnedSenders = pinnedSenders,
@@ -618,6 +643,94 @@ fun InboxScreen(
                         onCopiedFeedback = onCopiedFeedback,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun InboxThreadRow(
+    thread: ConversationThread,
+    indexInSection: Int,
+    sectionSize: Int,
+    staggerIndex: Int,
+    isSelectionMode: Boolean,
+    selectedSenders: Set<String>,
+    pinnedSenders: Set<String>,
+    mutedSenders: Set<String>,
+    onOpenThread: (String) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onToggleArchive: (String) -> Unit,
+    onDeleteThread: (ConversationThread) -> Unit,
+    onCopiedFeedback: (String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope?,
+    animatedVisibilityScope: AnimatedVisibilityScope?
+) {
+    val isSelected = thread.senderAddress in selectedSenders
+    val isPinned = thread.senderAddress in pinnedSenders || thread.latestMessage.isPinned
+    val isMuted = thread.senderAddress in mutedSenders
+    val shape = when {
+        sectionSize == 1 -> RoundedCornerShape(PayamYarTokens.Radii.Card)
+        indexInSection == 0 -> RoundedCornerShape(
+            topStart = PayamYarTokens.Radii.Card,
+            topEnd = PayamYarTokens.Radii.Card
+        )
+        indexInSection == sectionSize - 1 -> RoundedCornerShape(
+            bottomStart = PayamYarTokens.Radii.Card,
+            bottomEnd = PayamYarTokens.Radii.Card
+        )
+        else -> RoundedCornerShape(0.dp)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Surface(
+            shape = shape,
+            color = PayamYarTokens.Colors.SurfaceCard,
+            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column {
+                StaggeredEntrance(index = staggerIndex) {
+                    SwipeableConversationRow(
+                        enabled = !isSelectionMode,
+                        isPinned = isPinned,
+                        onSwipePin = { onTogglePin(thread.senderAddress) },
+                        onSwipeArchive = { onToggleArchive(thread.senderAddress) },
+                        onSwipeDelete = { onDeleteThread(thread) }
+                    ) {
+                        NativeConversationRow(
+                            thread = thread,
+                            isSelectionMode = isSelectionMode,
+                            isSelected = isSelected,
+                            isPinned = isPinned,
+                            isMuted = isMuted,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onToggleSelect(thread.senderAddress)
+                                } else {
+                                    onOpenThread(thread.senderAddress)
+                                }
+                            },
+                            onLongClick = { onToggleSelect(thread.senderAddress) },
+                            onCopiedFeedback = onCopiedFeedback,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope
+                        )
+                    }
+                }
+                if (indexInSection < sectionSize - 1) {
+                    HorizontalDivider(
+                        color = PayamYarTokens.Colors.HairlineDivider,
+                        thickness = 0.7.dp,
+                        modifier = Modifier.padding(start = 70.dp, end = 14.dp)
                     )
                 }
             }
@@ -958,15 +1071,31 @@ private fun NativeConversationRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = thread.senderName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = titleSharedModifier.weight(1f, fill = false)
-                    )
+                    val senderLabel = thread.senderName
+                    val isolateLtr = SmsAddressUtils.looksLikePhoneNumber(senderLabel)
+                    if (isolateLtr) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = PersianFormatters.formatDigits(senderLabel, display.usePersianDigits),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = titleSharedModifier.weight(1f, fill = false)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = senderLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = titleSharedModifier.weight(1f, fill = false)
+                        )
+                    }
                     if (isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
@@ -1452,13 +1581,26 @@ private fun SearchMatchRow(
                     ) {
                         Text(cat.shortLabelFa, style = MaterialTheme.typography.labelSmall, color = accent)
                     }
-                    Text(
-                        text = sms.senderName.ifBlank { sms.senderAddress },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val searchSender = sms.senderName.ifBlank { sms.senderAddress }
+                    if (SmsAddressUtils.looksLikePhoneNumber(searchSender)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = PersianFormatters.formatDigits(searchSender, display.usePersianDigits),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = searchSender,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = PersianFormatters.formatRowTime(

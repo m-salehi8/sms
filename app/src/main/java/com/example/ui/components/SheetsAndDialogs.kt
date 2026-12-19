@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,7 +64,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.ClassifiedSmsEntity
@@ -116,17 +119,32 @@ fun SmsDetailBottomSheet(
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary
                 )
-                Text(
-                    text = "${sms.senderAddress} • ${
-                        PersianFormatters.formatRelativeTimeFa(
-                            timestamp = sms.timestamp,
-                            isRtl = display.isRtl,
-                            usePersianDigits = display.usePersianDigits
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = PersianFormatters.formatDigits(
+                                sms.senderAddress,
+                                display.usePersianDigits
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
                         )
-                    }",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
+                    }
+                    Text(
+                        text = "• ${
+                            PersianFormatters.formatRelativeTimeFa(
+                                timestamp = sms.timestamp,
+                                isRtl = display.isRtl,
+                                usePersianDigits = display.usePersianDigits
+                            )
+                        }",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
             }
 
             // Full SMS Body

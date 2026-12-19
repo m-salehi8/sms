@@ -81,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,8 +121,10 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.util.DetectedMessageEntity
 import com.example.ui.util.MessageEntityType
 import com.example.ui.util.PersianFormatters
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class DeliveryStatus {
     SENDING,
@@ -164,13 +167,15 @@ fun FullScreenConversationView(
     val listState = rememberLazyListState()
 
     // Smoothly scroll to the newest message when opening or sending
-    LaunchedEffect(thread.senderAddress, thread.messages.size, isSending) {
-        if (thread.messages.isNotEmpty()) {
-            val targetIdx = thread.messages.lastIndex + if (isSending) 1 else 0
+    LaunchedEffect(thread.senderAddress, thread.messages.size, isSending, failedDraftBody) {
+        val extraItems = (if (isSending) 1 else 0) +
+            (if (!failedDraftBody.isNullOrBlank() && onRetrySend != null && !isSending) 1 else 0)
+        if (thread.messages.isNotEmpty() || extraItems > 0) {
+            val targetIdx = (thread.messages.size - 1 + extraItems).coerceAtLeast(0)
             if (display.reduceMotion) {
-                listState.scrollToItem(targetIdx.coerceAtLeast(0))
+                listState.scrollToItem(targetIdx)
             } else {
-                listState.animateScrollToItem(targetIdx.coerceAtLeast(0))
+                listState.animateScrollToItem(targetIdx)
             }
         }
     }
@@ -258,15 +263,25 @@ fun FullScreenConversationView(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(
-                                    text = thread.senderName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = titleSharedModifier.weight(1f, fill = false)
-                                )
+                                CompositionLocalProvider(
+                                    LocalLayoutDirection provides if (
+                                        thread.senderName.any { it.isDigit() }
+                                    ) {
+                                        LayoutDirection.Ltr
+                                    } else {
+                                        LocalLayoutDirection.current
+                                    }
+                                ) {
+                                    Text(
+                                        text = thread.senderName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = titleSharedModifier.weight(1f, fill = false)
+                                    )
+                                }
                                 if (isPinned) {
                                     Icon(
                                         imageVector = Icons.Rounded.PushPin,
@@ -595,12 +610,25 @@ private fun ChatMessageBubble(
         }
     }
 
-    val detectedEntities = remember(msg.id, msg.body, display.isRtl, display.usePersianDigits) {
-        if (isOutgoing) emptyList() else PersianFormatters.extractMessageEntities(
-            sms = msg,
-            isRtl = display.isRtl,
-            usePersianDigits = display.usePersianDigits
-        )
+    val detectedEntities by produceState(
+        initialValue = emptyList<DetectedMessageEntity>(),
+        msg.id,
+        msg.body,
+        display.isRtl,
+        display.usePersianDigits,
+        isOutgoing
+    ) {
+        value = if (isOutgoing) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                PersianFormatters.extractMessageEntities(
+                    sms = msg,
+                    isRtl = display.isRtl,
+                    usePersianDigits = display.usePersianDigits
+                )
+            }
+        }
     }
 
     // Tail (6dp corner) ONLY on the last bubble of a consecutive group!
@@ -666,18 +694,20 @@ private fun ChatMessageBubble(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Text(
-                                text = PersianFormatters.formatClockTime(
-                                    msg.timestamp,
-                                    display.usePersianDigits
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOutgoing) {
-                                    Color.White.copy(alpha = 0.78f)
-                                } else {
-                                    TextMuted
-                                }
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = PersianFormatters.formatClockTime(
+                                        msg.timestamp,
+                                        display.usePersianDigits
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isOutgoing) {
+                                        Color.White.copy(alpha = 0.78f)
+                                    } else {
+                                        TextMuted
+                                    }
+                                )
+                            }
                             if (isOutgoing) {
                                 DeliveryStatusIcon(
                                     status = deliveryStatus,
@@ -797,17 +827,35 @@ private fun SmartEntityChip(
                     letterSpacingSp = 1.2f
                 )
             } else {
-                Text(
-                    text = if (justCopied) {
-                        if (display.isRtl) "کپی شد" else "Copied"
-                    } else {
-                        entity.displayText
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                val isolateNumeric = entity.type == MessageEntityType.PHONE ||
+                    entity.type == MessageEntityType.AMOUNT
+                if (isolateNumeric) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Text(
+                            text = if (justCopied) {
+                                if (display.isRtl) "کپی شد" else "Copied"
+                            } else {
+                                entity.displayText
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Text(
+                        text = if (justCopied) {
+                            if (display.isRtl) "کپی شد" else "Copied"
+                        } else {
+                            entity.displayText
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
