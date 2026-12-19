@@ -9,11 +9,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "ir.salehi.payam"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.payamyar.xkqrmz"
+    applicationId = "ir.salehi.payam"
     minSdk = 24
     targetSdk = 37
     versionCode = 1
