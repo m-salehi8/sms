@@ -1,35 +1,46 @@
 package ir.salehi.payam.ui.screens.inbox
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
+import ir.salehi.payam.data.model.SmsCategory
+import ir.salehi.payam.sms.SmsAddressUtils
 import ir.salehi.payam.ui.PayamYarUiState
 import ir.salehi.payam.ui.components.EmptyCategoryCard
 import ir.salehi.payam.ui.components.HairlineCard
+import ir.salehi.payam.ui.components.HighlightedSearchText
+import ir.salehi.payam.ui.components.MotionTokens
 import ir.salehi.payam.ui.components.SectionLabelHeader
 import ir.salehi.payam.ui.components.categoryAccentColor
 import ir.salehi.payam.ui.components.pressScale
@@ -43,16 +54,50 @@ import ir.salehi.payam.ui.util.PersianFormatters
 @Composable
 internal fun InboxSearchOverlay(
     uiState: PayamYarUiState,
+    isRtl: Boolean,
     onOpenDetail: (Long) -> Unit,
+    onSelectSearchCategory: (SmsCategory?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val display = LocalDisplaySettings.current
-    val isRtl = display.isRtl
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item(key = "search_category_chips") {
+            LazyRow(
+                contentPadding = PaddingValues(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "search_cat_all") {
+                    SearchCategoryChip(
+                        label = if (isRtl) "همه" else "All",
+                        selected = uiState.searchCategoryFilter == null,
+                        accent = PayamYarTokens.Colors.AccentBlue,
+                        onClick = { onSelectSearchCategory(null) }
+                    )
+                }
+                items(
+                    listOf(
+                        SmsCategory.PERSONAL to (if (isRtl) "شخصی" else "Personal"),
+                        SmsCategory.BANKING to (if (isRtl) "بانک" else "Bank"),
+                        SmsCategory.OTP to (if (isRtl) "OTP" else "OTP"),
+                        SmsCategory.DISCOUNT to (if (isRtl) "تخفیف" else "Promo"),
+                        SmsCategory.ORDER to (if (isRtl) "سفارش" else "Order"),
+                        SmsCategory.SPAM to (if (isRtl) "اسپم" else "Spam")
+                    ),
+                    key = { (cat, _) -> "search_cat_${cat.name}" }
+                ) { (cat, label) ->
+                    SearchCategoryChip(
+                        label = label,
+                        selected = uiState.searchCategoryFilter == cat,
+                        accent = categoryAccentColor(cat),
+                        onClick = { onSelectSearchCategory(cat) }
+                    )
+                }
+            }
+        }
         item(key = "search_count") {
             SectionLabelHeader(
                 title = if (isRtl) {
@@ -76,18 +121,16 @@ internal fun InboxSearchOverlay(
                 )
             }
         } else {
-            item(key = "search_results_card") {
+            items(
+                items = uiState.allMessages,
+                key = { sms -> "search_msg_${sms.id}" }
+            ) { sms ->
                 HairlineCard {
-                    uiState.allMessages.forEachIndexed { idx, sms ->
-                        SearchMatchRow(sms = sms, onClick = { onOpenDetail(sms.id) })
-                        if (idx < uiState.allMessages.lastIndex) {
-                            HorizontalDivider(
-                                color = PayamYarTokens.Colors.HairlineDivider,
-                                thickness = 0.7.dp,
-                                modifier = Modifier.padding(horizontal = 14.dp)
-                            )
-                        }
-                    }
+                    SearchMatchRow(
+                        sms = sms,
+                        highlightQuery = uiState.debouncedSearchQuery,
+                        onClick = { onOpenDetail(sms.id) }
+                    )
                 }
             }
         }
@@ -95,8 +138,42 @@ internal fun InboxSearchOverlay(
 }
 
 @Composable
-private fun SearchMatchRow(
+internal fun SearchCategoryChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val display = LocalDisplaySettings.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.20f) else PayamYarTokens.Colors.SurfaceCard,
+        animationSpec = MotionTokens.microTween(display.reduceMotion),
+        label = "searchChipBg"
+    )
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+        color = bgColor,
+        border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.55f) else PayamYarTokens.Colors.HairlineBorder),
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .pressScale(interactionSource)
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) TextPrimary else TextSecondary
+        )
+    }
+}
+
+@Composable
+internal fun SearchMatchRow(
     sms: ClassifiedSmsEntity,
+    highlightQuery: String,
     onClick: () -> Unit
 ) {
     val display = LocalDisplaySettings.current
@@ -118,10 +195,10 @@ private fun SearchMatchRow(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
             ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -133,13 +210,26 @@ private fun SearchMatchRow(
                     ) {
                         Text(cat.shortLabelFa, style = MaterialTheme.typography.labelSmall, color = accent)
                     }
-                    Text(
-                        text = sms.senderName.ifBlank { sms.senderAddress },
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val searchSender = sms.senderName.ifBlank { sms.senderAddress }
+                    if (SmsAddressUtils.looksLikePhoneNumber(searchSender)) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = PersianFormatters.formatDigits(searchSender, display.usePersianDigits),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = searchSender,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = PersianFormatters.formatRowTime(
@@ -152,12 +242,10 @@ private fun SearchMatchRow(
                     color = TextMuted
                 )
             }
-            Text(
+            HighlightedSearchText(
                 text = sms.body,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                query = highlightQuery,
+                maxLines = 2
             )
         }
     }

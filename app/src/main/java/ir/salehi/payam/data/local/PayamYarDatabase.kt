@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [ClassifiedSmsEntity::class, ConversationThreadEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class PayamYarDatabase : RoomDatabase() {
@@ -27,7 +27,7 @@ abstract class PayamYarDatabase : RoomDatabase() {
                     PayamYarDatabase::class.java,
                     "payamyar_sms.db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

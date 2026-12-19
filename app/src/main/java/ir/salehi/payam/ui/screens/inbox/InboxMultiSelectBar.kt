@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Unarchive
@@ -37,6 +38,7 @@ import ir.salehi.payam.ui.components.MotionTokens
 import ir.salehi.payam.ui.components.pressScale
 import ir.salehi.payam.ui.theme.LocalDisplaySettings
 import ir.salehi.payam.ui.theme.PayamYarTokens
+import ir.salehi.payam.ui.theme.SelectionGreen
 import ir.salehi.payam.ui.theme.TextPrimary
 
 /**
@@ -52,6 +54,7 @@ fun SelectionActionBottomBar(
     onPin: () -> Unit,
     onMute: () -> Unit,
     onArchive: () -> Unit,
+    onMarkRead: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -104,6 +107,13 @@ fun SelectionActionBottomBar(
                     tint = PayamYarTokens.Colors.AccentAmber,
                     onClick = onArchive,
                     testTagName = "selection_action_archive"
+                )
+                SelectionBarAction(
+                    icon = Icons.Rounded.DoneAll,
+                    label = if (isRtl) "خوانده‌شده" else "Read",
+                    tint = SelectionGreen,
+                    onClick = onMarkRead,
+                    testTagName = "selection_action_mark_read"
                 )
                 SelectionBarAction(
                     icon = Icons.Rounded.DeleteOutline,

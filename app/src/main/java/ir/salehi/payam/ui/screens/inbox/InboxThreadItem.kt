@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,12 +35,14 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,11 +52,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ir.salehi.payam.data.model.SmsCategory
+import ir.salehi.payam.sms.SmsAddressUtils
 import ir.salehi.payam.ui.ConversationThread
 import ir.salehi.payam.ui.components.AnimatedSelectionCheck
 import ir.salehi.payam.ui.components.HairlineCard
@@ -210,31 +216,40 @@ internal fun SmartCategoryChip(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(0.dp),
+        color = Color.Transparent,
         modifier = Modifier
-            .heightIn(min = 48.dp)
-            .pressScale(interactionSource)
+            .heightIn(min = 40.dp)
             .testTag("smart_filter_${filter.name.lowercase()}")
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (chipIcon != null) {
-                Icon(
-                    imageVector = chipIcon,
-                    contentDescription = null,
-                    tint = if (selected) filter.accent else TextMuted,
-                    modifier = Modifier.size(16.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (chipIcon != null) {
+                    Icon(
+                        imageVector = chipIcon,
+                        contentDescription = null,
+                        tint = if (selected) PayamYarTokens.Colors.AccentBlue else TextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = if (display.isRtl) filter.labelFa else filter.labelEn,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) PayamYarTokens.Colors.AccentBlue else TextSecondary
                 )
             }
-            Text(
-                text = if (display.isRtl) filter.labelFa else filter.labelEn,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) TextPrimary else TextSecondary
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .height(2.dp)
+                    .width(28.dp)
+                    .background(if (selected) PayamYarTokens.Colors.AccentBlue else Color.Transparent)
             )
         }
     }
@@ -272,9 +287,81 @@ internal fun CircularIconButton(
     }
 }
 
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun InboxThreadRow(
+    thread: ConversationThread,
+    indexInSection: Int,
+    sectionSize: Int,
+    staggerIndex: Int,
+    isSelectionMode: Boolean,
+    selectedSenders: Set<String>,
+    pinnedSenders: Set<String>,
+    mutedSenders: Set<String>,
+    onOpenThread: (String) -> Unit,
+    onToggleSelect: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
+    onToggleArchive: (String) -> Unit,
+    onDeleteThread: (ConversationThread) -> Unit,
+    onCopiedFeedback: (String) -> Unit,
+    sharedTransitionScope: SharedTransitionScope?,
+    animatedVisibilityScope: AnimatedVisibilityScope?
+) {
+    val isSelected = thread.senderAddress in selectedSenders
+    val isPinned = thread.senderAddress in pinnedSenders || thread.latestMessage.isPinned
+    val isMuted = thread.senderAddress in mutedSenders
+    val shape = when {
+        sectionSize == 1 -> RoundedCornerShape(PayamYarTokens.Radii.Card)
+        indexInSection == 0 -> RoundedCornerShape(
+            topStart = PayamYarTokens.Radii.Card,
+            topEnd = PayamYarTokens.Radii.Card
+        )
+        indexInSection == sectionSize - 1 -> RoundedCornerShape(
+            bottomStart = PayamYarTokens.Radii.Card,
+            bottomEnd = PayamYarTokens.Radii.Card
+        )
+        else -> RoundedCornerShape(0.dp)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SwipeableConversationRow(
+            enabled = !isSelectionMode,
+            isPinned = isPinned,
+            onSwipePin = { onTogglePin(thread.senderAddress) },
+            onSwipeArchive = { onToggleArchive(thread.senderAddress) },
+            onSwipeDelete = { onDeleteThread(thread) }
+        ) {
+            NativeConversationRow(
+                thread = thread,
+                isSelectionMode = isSelectionMode,
+                isSelected = isSelected,
+                isPinned = isPinned,
+                isMuted = isMuted,
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect(thread.senderAddress)
+                    } else {
+                        onOpenThread(thread.senderAddress)
+                    }
+                },
+                onLongClick = { onToggleSelect(thread.senderAddress) },
+                onCopiedFeedback = onCopiedFeedback,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope
+            )
+        }
+        HorizontalDivider(
+            color = PayamYarTokens.Colors.HairlineDivider,
+            thickness = 0.4.dp,
+            modifier = Modifier.padding(start = 82.dp)
+        )
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
-private fun NativeConversationRow(
+internal fun NativeConversationRow(
     thread: ConversationThread,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -313,9 +400,9 @@ private fun NativeConversationRow(
     }
     val rowBg by animateColorAsState(
         targetValue = if (isSelected) {
-            PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.12f)
+            PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.16f)
         } else {
-            PayamYarTokens.Colors.SurfaceCard
+            PayamYarTokens.Colors.BgTop
         },
         animationSpec = MotionTokens.microTween(display.reduceMotion),
         label = "rowSelectBg"
@@ -357,7 +444,7 @@ private fun NativeConversationRow(
                     onLongClick()
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("inbox_thread_${thread.senderAddress}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -374,46 +461,41 @@ private fun NativeConversationRow(
         // Round contact avatar or category icon
         Box(
             modifier = avatarSharedModifier
-                .size(44.dp)
+                .size(56.dp)
                 .clip(CircleShape)
-                .background(avatarAccent.copy(alpha = if (hasUnread) 0.22f else 0.14f))
-                .border(
-                    width = if (hasUnread) 1.5.dp else 1.dp,
-                    color = avatarAccent.copy(alpha = if (hasUnread) 0.60f else 0.26f),
-                    shape = CircleShape
-                ),
+                .background(avatarAccent),
             contentAlignment = Alignment.Center
         ) {
             when (latestCat) {
                 SmsCategory.OTP -> Icon(
                     imageVector = Icons.Rounded.Password,
                     contentDescription = "OTP",
-                    tint = OtpCyan,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.ORDER -> Icon(
                     imageVector = Icons.Rounded.LocalShipping,
                     contentDescription = "Order",
-                    tint = OrderViolet,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.BANKING -> Icon(
                     imageVector = Icons.Rounded.AccountBalance,
                     contentDescription = "Bank",
-                    tint = BankDepositEmerald,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.DISCOUNT -> Icon(
                     imageVector = Icons.Rounded.LocalOffer,
                     contentDescription = "Promo",
-                    tint = DiscountAmber,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 else -> Text(
                     text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = avatarAccent
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
             }
         }
@@ -433,15 +515,31 @@ private fun NativeConversationRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = thread.senderName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = titleSharedModifier.weight(1f, fill = false)
-                    )
+                    val senderLabel = thread.senderName
+                    val isolateLtr = SmsAddressUtils.looksLikePhoneNumber(senderLabel)
+                    if (isolateLtr) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = PersianFormatters.formatDigits(senderLabel, display.usePersianDigits),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = titleSharedModifier.weight(1f, fill = false)
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = senderLabel,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = if (hasUnread) FontWeight.Bold else FontWeight.SemiBold,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = titleSharedModifier.weight(1f, fill = false)
+                        )
+                    }
                     if (isPinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
@@ -484,7 +582,7 @@ private fun NativeConversationRow(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
                     color = if (hasUnread) TextPrimary.copy(alpha = 0.88f) else TextMuted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -492,9 +590,9 @@ private fun NativeConversationRow(
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(PayamYarTokens.Colors.AccentBlue)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PayamYarTokens.Colors.UnreadBadge)
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -556,3 +654,41 @@ private fun NativeConversationRow(
         }
     }
 }
+
+@Composable
+internal fun TelegramSearchBar(
+    placeholder: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(PayamYarTokens.Radii.Search),
+        color = PayamYarTokens.Colors.SearchField,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .testTag("inbox_search_circle_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = placeholder,
+                tint = TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextMuted
+            )
+        }
+    }
+}
+

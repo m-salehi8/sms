@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,28 +31,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ir.salehi.payam.data.local.ClassifiedSmsEntity
 import ir.salehi.payam.ui.components.MotionTokens
+import ir.salehi.payam.ui.components.QuickCopyButton
 import ir.salehi.payam.ui.components.pressScale
-import ir.salehi.payam.ui.theme.DisplaySettings
+import ir.salehi.payam.ui.theme.LocalDisplaySettings
 import ir.salehi.payam.ui.theme.PayamYarTokens
 import ir.salehi.payam.ui.theme.SelectionGreen
 import ir.salehi.payam.ui.theme.TextPrimary
 import ir.salehi.payam.ui.theme.TextSecondary
+import ir.salehi.payam.ui.components.LtrMonoCodeText
+import ir.salehi.payam.ui.theme.OtpCyan
+import ir.salehi.payam.ui.theme.OrderViolet
+import ir.salehi.payam.ui.theme.TextMuted
 import ir.salehi.payam.ui.util.PersianFormatters
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape as RoundedCornerShape2
 
 @Composable
 internal fun InboxTopBar(
     isSelectionMode: Boolean,
     isRtl: Boolean,
-    display: DisplaySettings,
+    display: ir.salehi.payam.ui.theme.DisplaySettings,
     visibleSenderIds: List<String>,
     selectedSenders: Set<String>,
     totalUnreadCount: Int,
     onSelectAllVisible: (List<String>) -> Unit,
     onSearchClick: () -> Unit,
-    onNewMessageClick: () -> Unit,
     onMarkAllRead: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -64,7 +76,7 @@ internal fun InboxTopBar(
                 .togetherWith(fadeOut(MotionTokens.microTween(display.reduceMotion)))
         },
         label = "inboxActionRow",
-        modifier = modifier.padding(horizontal = 16.dp)
+        modifier = Modifier.padding(horizontal = 16.dp)
     ) { selecting ->
         if (selecting) {
             val allSelected = visibleSenderIds.isNotEmpty() &&
@@ -125,98 +137,74 @@ internal fun InboxTopBar(
                     testTagName = "selection_search_button"
                 )
             }
-        } else {
+        } else if (totalUnreadCount > 0) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val newMsgInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onNewMessageClick,
-                    interactionSource = newMsgInteraction,
-                    shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+                Text(
+                    text = if (isRtl) "خواندن همه" else "Read all",
+                    style = MaterialTheme.typography.labelLarge,
                     color = PayamYarTokens.Colors.AccentBlue,
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .pressScale(newMsgInteraction)
-                        .testTag("compose_sms_pill_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-                        Text(
-                            text = if (isRtl) "پیام جدید" else "New message",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White
-                        )
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (totalUnreadCount > 0) {
-                        val readAllInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = onMarkAllRead,
-                            interactionSource = readAllInteraction,
-                            shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
-                            color = PayamYarTokens.Colors.SurfaceCard,
-                            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .pressScale(readAllInteraction)
-                                .testTag("inbox_read_all_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DoneAll,
-                                    contentDescription = "Mark all as read",
-                                    tint = PayamYarTokens.Colors.AccentBlueBright,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = PersianFormatters.formatIntFa(
-                                        totalUnreadCount,
-                                        display.usePersianDigits
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = PayamYarTokens.Colors.AccentBlueBright
-                                )
-                            }
-                        }
-                    }
-                    CircularIconButton(
-                        icon = Icons.Rounded.Search,
-                        contentDescription = if (isRtl) "جستجوی پیام‌ها" else "Search messages",
-                        onClick = onSearchClick,
-                        testTagName = "inbox_search_circle_button"
-                    )
-                }
+                        .clickable(onClick = onMarkAllRead)
+                        .padding(vertical = 8.dp)
+                        .testTag("inbox_read_all_button")
+                )
             }
+        }
+    }
+}
+
+@Composable
+internal fun FreshOtpQuickStrip(
+    sms: ClassifiedSmsEntity,
+    onCopiedFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val display = LocalDisplaySettings.current
+    Surface(
+        shape = RoundedCornerShape(PayamYarTokens.Radii.Card),
+        color = PayamYarTokens.Colors.SurfaceCard,
+        border = BorderStroke(1.dp, OtpCyan.copy(alpha = 0.42f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("inbox_fresh_otp_strip")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = (if (display.isRtl) "کد تایید جدید • " else "New OTP • ") + (sms.serviceName ?: sms.senderName),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = OtpCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                LtrMonoCodeText(
+                    code = PersianFormatters.formatOtpSpaced(sms.otpCode.orEmpty()),
+                    color = TextPrimary,
+                    fontSizeSp = 21,
+                    letterSpacingSp = 2.5f
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            QuickCopyButton(
+                textToCopy = sms.otpCode.orEmpty(),
+                copyLabel = "OTP Code",
+                accentColor = OtpCyan,
+                onCopiedFeedback = onCopiedFeedback,
+                buttonText = "Copy",
+                testTagName = "inbox_fresh_otp_copy"
+            )
         }
     }
 }
