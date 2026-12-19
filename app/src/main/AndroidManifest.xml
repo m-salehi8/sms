@@ -89,7 +89,7 @@
             android:name=".sms.MarkAsReadActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.example.sms.MARK_AS_READ" />
+                <action android:name="ir.salehi.payam.sms.MARK_AS_READ" />
             </intent-filter>
         </receiver>
 
@@ -97,7 +97,7 @@
             android:name=".sms.NotificationReplyReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.example.sms.DIRECT_REPLY" />
+                <action android:name="ir.salehi.payam.sms.DIRECT_REPLY" />
             </intent-filter>
         </receiver>
 
@@ -106,8 +106,8 @@
             android:name=".sms.SmsStatusReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.example.sms.SMS_SENT" />
-                <action android:name="com.example.sms.SMS_DELIVERED" />
+                <action android:name="ir.salehi.payam.sms.SMS_SENT" />
+                <action android:name="ir.salehi.payam.sms.SMS_DELIVERED" />
             </intent-filter>
         </receiver>
 
