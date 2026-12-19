@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Report
@@ -105,69 +106,59 @@ fun SpamScreen(
                 )
             }
         } else {
-            item(key = "spam_list_card") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionLabelHeader(title = if (display.isRtl) "فیلتر شده" else "FILTERED")
-                    HairlineCard {
-                        spams.forEachIndexed { idx, spam ->
-                            StaggeredEntrance(index = idx) {
-                                val interactionSource = remember { MutableInteractionSource() }
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .pressScale(interactionSource, pressedScale = 0.985f)
-                                        .clickable(
-                                            interactionSource = interactionSource,
-                                            indication = null,
-                                            onClick = { onOpenDetail(spam.id) }
-                                        )
-                                        .padding(14.dp)
-                                        .testTag("spam_card_${spam.id}"),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = spam.brandName ?: spam.senderName.ifBlank { spam.senderAddress },
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = PersianFormatters.formatRowTime(
-                                                timestamp = spam.timestamp,
-                                                isRtl = display.isRtl,
-                                                useJalali = display.useJalaliCalendar,
-                                                usePersianDigits = display.usePersianDigits
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextMuted
-                                        )
-                                    }
-                                    Text(
-                                        text = spam.body,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (idx < spams.lastIndex) {
-                                HorizontalDivider(
-                                    color = PayamYarTokens.Colors.HairlineDivider,
-                                    thickness = 0.7.dp,
-                                    modifier = Modifier.padding(horizontal = 14.dp)
-                                )
-                            }
-                        }
+            item(key = "spam_list_header") {
+                SectionLabelHeader(title = if (display.isRtl) "فیلتر شده" else "Filtered")
+            }
+            items(spams, key = { spam -> "spam_card_${spam.id}" }) { spam ->
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onOpenDetail(spam.id) }
+                        )
+                        .padding(horizontal = 4.dp, vertical = 12.dp)
+                        .testTag("spam_card_${spam.id}"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = spam.brandName ?: spam.senderName.ifBlank { spam.senderAddress },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = PersianFormatters.formatRowTime(
+                                timestamp = spam.timestamp,
+                                isRtl = display.isRtl,
+                                useJalali = display.useJalaliCalendar,
+                                usePersianDigits = display.usePersianDigits
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
                     }
+                    Text(
+                        text = spam.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
+                HorizontalDivider(
+                    color = PayamYarTokens.Colors.HairlineDivider,
+                    thickness = 0.4.dp
+                )
             }
         }
     }

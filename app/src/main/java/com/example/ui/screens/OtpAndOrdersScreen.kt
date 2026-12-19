@@ -102,13 +102,11 @@ fun OtpAndOrdersScreen(
                 }
             } else {
                 itemsIndexed(otps, key = { _, it -> "otp_${it.id}" }) { index, otp ->
-                    StaggeredEntrance(index = index) {
-                        OtpVaultCard(
-                            sms = otp,
-                            onOpenDetail = { onOpenDetail(otp.id) },
-                            onCopiedFeedback = onCopiedFeedback
-                        )
-                    }
+                    OtpVaultCard(
+                        sms = otp,
+                        onOpenDetail = { onOpenDetail(otp.id) },
+                        onCopiedFeedback = onCopiedFeedback
+                    )
                 }
             }
         } else {
@@ -123,13 +121,11 @@ fun OtpAndOrdersScreen(
                 }
             } else {
                 itemsIndexed(orders, key = { _, it -> "order_${it.id}" }) { index, order ->
-                    StaggeredEntrance(index = index) {
-                        OrderTrackerCard(
-                            sms = order,
-                            onOpenDetail = { onOpenDetail(order.id) },
-                            onCopiedFeedback = onCopiedFeedback
-                        )
-                    }
+                    OrderTrackerCard(
+                        sms = order,
+                        onOpenDetail = { onOpenDetail(order.id) },
+                        onCopiedFeedback = onCopiedFeedback
+                    )
                 }
             }
         }

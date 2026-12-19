@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -330,9 +331,18 @@ fun InboxScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 0.dp, bottom = 88.dp)
     ) {
+        if (!isSelectionMode) {
+            item(key = "inbox_search_bar") {
+                TelegramSearchBar(
+                    placeholder = if (isRtl) "جستجو" else "Search",
+                    onClick = onSearchClick,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+        }
+
         // Showcase Primary Action Row: "+ New message" pill + Search icon button (or "Select all" chip in selection mode)
         item(key = "inbox_action_bar") {
             AnimatedContent(
@@ -403,97 +413,23 @@ fun InboxScreen(
                             testTagName = "selection_search_button"
                         )
                     }
-                } else {
+                } else if (uiState.totalUnreadCount > 0) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val newMsgInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = onNewMessageClick,
-                            interactionSource = newMsgInteraction,
-                            shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+                        Text(
+                            text = if (isRtl) "خواندن همه" else "Read all",
+                            style = MaterialTheme.typography.labelLarge,
                             color = PayamYarTokens.Colors.AccentBlue,
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .pressScale(newMsgInteraction)
-                                .testTag("compose_sms_pill_button")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.22f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isRtl) "پیام جدید" else "New message",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (uiState.totalUnreadCount > 0) {
-                                val readAllInteraction = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = onMarkAllRead,
-                                    interactionSource = readAllInteraction,
-                                    shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
-                                    color = PayamYarTokens.Colors.SurfaceCard,
-                                    border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .pressScale(readAllInteraction)
-                                        .testTag("inbox_read_all_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DoneAll,
-                                            contentDescription = "Mark all as read",
-                                            tint = PayamYarTokens.Colors.AccentBlueBright,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = PersianFormatters.formatIntFa(
-                                                uiState.totalUnreadCount,
-                                                display.usePersianDigits
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = PayamYarTokens.Colors.AccentBlueBright
-                                        )
-                                    }
-                                }
-                            }
-                            CircularIconButton(
-                                icon = Icons.Rounded.Search,
-                                contentDescription = if (isRtl) "جستجوی پیام‌ها" else "Search messages",
-                                onClick = onSearchClick,
-                                testTagName = "inbox_search_circle_button"
-                            )
-                        }
+                                .clickable(onClick = onMarkAllRead)
+                                .padding(vertical = 8.dp)
+                                .testTag("inbox_read_all_button")
+                        )
                     }
                 }
             }
@@ -727,55 +663,38 @@ private fun InboxThreadRow(
         else -> RoundedCornerShape(0.dp)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-    ) {
-        Surface(
-            shape = shape,
-            color = PayamYarTokens.Colors.SurfaceCard,
-            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
-            modifier = Modifier.fillMaxWidth()
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SwipeableConversationRow(
+            enabled = !isSelectionMode,
+            isPinned = isPinned,
+            onSwipePin = { onTogglePin(thread.senderAddress) },
+            onSwipeArchive = { onToggleArchive(thread.senderAddress) },
+            onSwipeDelete = { onDeleteThread(thread) }
         ) {
-            Column {
-                StaggeredEntrance(index = staggerIndex) {
-                    SwipeableConversationRow(
-                        enabled = !isSelectionMode,
-                        isPinned = isPinned,
-                        onSwipePin = { onTogglePin(thread.senderAddress) },
-                        onSwipeArchive = { onToggleArchive(thread.senderAddress) },
-                        onSwipeDelete = { onDeleteThread(thread) }
-                    ) {
-                        NativeConversationRow(
-                            thread = thread,
-                            isSelectionMode = isSelectionMode,
-                            isSelected = isSelected,
-                            isPinned = isPinned,
-                            isMuted = isMuted,
-                            onClick = {
-                                if (isSelectionMode) {
-                                    onToggleSelect(thread.senderAddress)
-                                } else {
-                                    onOpenThread(thread.senderAddress)
-                                }
-                            },
-                            onLongClick = { onToggleSelect(thread.senderAddress) },
-                            onCopiedFeedback = onCopiedFeedback,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope
-                        )
+            NativeConversationRow(
+                thread = thread,
+                isSelectionMode = isSelectionMode,
+                isSelected = isSelected,
+                isPinned = isPinned,
+                isMuted = isMuted,
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect(thread.senderAddress)
+                    } else {
+                        onOpenThread(thread.senderAddress)
                     }
-                }
-                if (indexInSection < sectionSize - 1) {
-                    HorizontalDivider(
-                        color = PayamYarTokens.Colors.HairlineDivider,
-                        thickness = 0.7.dp,
-                        modifier = Modifier.padding(start = 70.dp, end = 14.dp)
-                    )
-                }
-            }
+                },
+                onLongClick = { onToggleSelect(thread.senderAddress) },
+                onCopiedFeedback = onCopiedFeedback,
+                sharedTransitionScope = sharedTransitionScope,
+                animatedVisibilityScope = animatedVisibilityScope
+            )
         }
+        HorizontalDivider(
+            color = PayamYarTokens.Colors.HairlineDivider,
+            thickness = 0.4.dp,
+            modifier = Modifier.padding(start = 82.dp)
+        )
     }
 }
 
@@ -889,31 +808,77 @@ private fun SmartCategoryChip(
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
-        color = bgColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = RoundedCornerShape(0.dp),
+        color = Color.Transparent,
         modifier = Modifier
-            .heightIn(min = 48.dp)
-            .pressScale(interactionSource)
+            .heightIn(min = 40.dp)
             .testTag("smart_filter_${filter.name.lowercase()}")
     ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (chipIcon != null) {
+                    Icon(
+                        imageVector = chipIcon,
+                        contentDescription = null,
+                        tint = if (selected) PayamYarTokens.Colors.AccentBlue else TextMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = if (display.isRtl) filter.labelFa else filter.labelEn,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) PayamYarTokens.Colors.AccentBlue else TextSecondary
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .height(2.dp)
+                    .width(28.dp)
+                    .background(if (selected) PayamYarTokens.Colors.AccentBlue else Color.Transparent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TelegramSearchBar(
+    placeholder: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(PayamYarTokens.Radii.Search),
+        color = PayamYarTokens.Colors.SearchField,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .testTag("inbox_search_circle_button")
+    ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (chipIcon != null) {
-                Icon(
-                    imageVector = chipIcon,
-                    contentDescription = null,
-                    tint = if (selected) filter.accent else TextMuted,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = placeholder,
+                tint = TextMuted,
+                modifier = Modifier.size(18.dp)
+            )
             Text(
-                text = if (display.isRtl) filter.labelFa else filter.labelEn,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) TextPrimary else TextSecondary
+                text = placeholder,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextMuted
             )
         }
     }
@@ -992,9 +957,9 @@ private fun NativeConversationRow(
     }
     val rowBg by animateColorAsState(
         targetValue = if (isSelected) {
-            PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.12f)
+            PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.16f)
         } else {
-            PayamYarTokens.Colors.SurfaceCard
+            PayamYarTokens.Colors.BgTop
         },
         animationSpec = MotionTokens.microTween(display.reduceMotion),
         label = "rowSelectBg"
@@ -1036,7 +1001,7 @@ private fun NativeConversationRow(
                     onLongClick()
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 13.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("inbox_thread_${thread.senderAddress}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1053,46 +1018,41 @@ private fun NativeConversationRow(
         // Round contact avatar or category icon
         Box(
             modifier = avatarSharedModifier
-                .size(44.dp)
+                .size(56.dp)
                 .clip(CircleShape)
-                .background(avatarAccent.copy(alpha = if (hasUnread) 0.22f else 0.14f))
-                .border(
-                    width = if (hasUnread) 1.5.dp else 1.dp,
-                    color = avatarAccent.copy(alpha = if (hasUnread) 0.60f else 0.26f),
-                    shape = CircleShape
-                ),
+                .background(avatarAccent),
             contentAlignment = Alignment.Center
         ) {
             when (latestCat) {
                 SmsCategory.OTP -> Icon(
                     imageVector = Icons.Rounded.Password,
                     contentDescription = "OTP",
-                    tint = OtpCyan,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.ORDER -> Icon(
                     imageVector = Icons.Rounded.LocalShipping,
                     contentDescription = "Order",
-                    tint = OrderViolet,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.BANKING -> Icon(
                     imageVector = Icons.Rounded.AccountBalance,
                     contentDescription = "Bank",
-                    tint = BankDepositEmerald,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 SmsCategory.DISCOUNT -> Icon(
                     imageVector = Icons.Rounded.LocalOffer,
                     contentDescription = "Promo",
-                    tint = DiscountAmber,
-                    modifier = Modifier.size(20.dp)
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
                 )
                 else -> Text(
                     text = initial,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = avatarAccent
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White
                 )
             }
         }
@@ -1179,7 +1139,7 @@ private fun NativeConversationRow(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (hasUnread) FontWeight.Medium else FontWeight.Normal,
                     color = if (hasUnread) TextPrimary.copy(alpha = 0.88f) else TextMuted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -1187,9 +1147,9 @@ private fun NativeConversationRow(
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
-                            .clip(CircleShape)
-                            .background(PayamYarTokens.Colors.AccentBlue)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PayamYarTokens.Colors.UnreadBadge)
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

@@ -147,27 +147,19 @@ fun BankingScreen(
                 )
             }
         } else {
-            item(key = "banking_tx_section") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionLabelHeader(title = if (display.isRtl) "تراکنش‌ها" else "TRANSACTIONS")
-                    HairlineCard {
-                        transactions.forEachIndexed { idx, tx ->
-                            StaggeredEntrance(index = idx) {
-                                BankTransactionLedgerRow(
-                                    sms = tx,
-                                    onClick = { onOpenDetail(tx.id) }
-                                )
-                            }
-                            if (idx < transactions.lastIndex) {
-                                HorizontalDivider(
-                                    color = PayamYarTokens.Colors.HairlineDivider,
-                                    thickness = 0.7.dp,
-                                    modifier = Modifier.padding(start = 70.dp, end = 14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+            item(key = "banking_tx_header") {
+                SectionLabelHeader(title = if (display.isRtl) "تراکنش‌ها" else "Transactions")
+            }
+            items(transactions, key = { tx -> "bank_tx_${tx.id}" }) { tx ->
+                BankTransactionLedgerRow(
+                    sms = tx,
+                    onClick = { onOpenDetail(tx.id) }
+                )
+                HorizontalDivider(
+                    color = PayamYarTokens.Colors.HairlineDivider,
+                    thickness = 0.4.dp,
+                    modifier = Modifier.padding(start = 70.dp)
+                )
             }
         }
     }
@@ -194,14 +186,7 @@ private fun BankingSummaryHeroCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.14f),
-                            PayamYarTokens.Colors.SurfaceCard
-                        )
-                    )
-                )
+                .background(PayamYarTokens.Colors.SurfaceCard)
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

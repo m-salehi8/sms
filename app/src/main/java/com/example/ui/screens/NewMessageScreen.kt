@@ -120,7 +120,7 @@ fun NewMessageScreen(
         ) {
             // Top Header
             Surface(
-                color = PayamYarTokens.Colors.SurfaceCard.copy(alpha = 0.90f),
+                color = PayamYarTokens.Colors.SurfaceCard,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {

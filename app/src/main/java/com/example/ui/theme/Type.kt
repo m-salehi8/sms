@@ -38,9 +38,9 @@ fun buildPayamYarTypography(preferPersianFont: Boolean = false): Typography {
         displaySmall = TextStyle(
             fontFamily = primaryFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            letterSpacing = (-0.5).sp
+            fontSize = 34.sp,
+            lineHeight = 41.sp,
+            letterSpacing = 0.37.sp
         ),
         headlineLarge = TextStyle(
             fontFamily = primaryFamily,

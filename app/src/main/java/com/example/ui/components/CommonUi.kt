@@ -160,9 +160,9 @@ fun SectionLabelHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (isRtl) title else title.uppercase(),
+            text = title,
             style = MaterialTheme.typography.labelMedium.copy(
-                letterSpacing = if (isRtl) 0.sp else 1.4.sp,
+                letterSpacing = 0.sp,
                 fontWeight = FontWeight.SemiBold
             ),
             color = PayamYarTokens.Colors.TextSectionHeader,

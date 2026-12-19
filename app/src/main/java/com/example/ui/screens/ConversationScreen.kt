@@ -214,7 +214,8 @@ fun FullScreenConversationView(
 
     MidnightGradientBackdrop(
         ambientAccent = avatarAccent,
-        showTopGlow = true,
+        showTopGlow = false,
+        chatWallpaper = true,
         modifier = modifier
     ) {
         Column(
@@ -226,7 +227,7 @@ fun FullScreenConversationView(
         ) {
             // Minimal translucent dark chat header
             Surface(
-                color = PayamYarTokens.Colors.SurfaceCard.copy(alpha = 0.88f),
+                color = PayamYarTokens.Colors.SurfaceCard,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column {
@@ -601,8 +602,7 @@ private fun DateSeparatorPill(
     ) {
         Surface(
             shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
-            color = PayamYarTokens.Colors.SurfaceCard.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder)
+            color = Color(0x66212121)
         ) {
             Text(
                 text = label,
@@ -628,28 +628,12 @@ private fun ChatMessageBubble(
     val display = LocalDisplaySettings.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val isOutgoing = msg.isOutgoing
 
     // Spring-in animation from bottom (scale 0.9 -> 1, fade in) for newly arrived/sent bubbles
-    val initialShiftPx = remember(density) { with(density) { 18.dp.toPx() } }
-    val animScale = remember { Animatable(if (animateEntrance && !display.reduceMotion) 0.90f else 1f) }
-    val animAlpha = remember { Animatable(if (animateEntrance && !display.reduceMotion) 0f else 1f) }
-    val animOffsetY = remember { Animatable(if (animateEntrance && !display.reduceMotion) initialShiftPx else 0f) }
-
-    LaunchedEffect(msg.id) {
-        if (animateEntrance && !display.reduceMotion) {
-            launch {
-                animScale.animateTo(1f, MotionTokens.standardSpring(false))
-            }
-            launch {
-                animOffsetY.animateTo(0f, MotionTokens.standardSpring(false))
-            }
-            launch {
-                animAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-            }
-        }
-    }
+    val animScale = remember { Animatable(1f) }
+    val animAlpha = remember { Animatable(1f) }
+    val animOffsetY = remember { Animatable(0f) }
 
     val detectedEntities by produceState(
         initialValue = emptyList<DetectedMessageEntity>(),
@@ -706,11 +690,7 @@ private fun ChatMessageBubble(
                 } else {
                     PayamYarTokens.Colors.ReceivedBubble
                 },
-                border = if (isOutgoing) {
-                    null
-                } else {
-                    BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder)
-                },
+                border = null,
                 modifier = Modifier
                     .pressScale(interactionSource, pressedScale = 0.98f)
                     .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
@@ -1043,8 +1023,7 @@ internal fun ChatComposerBar(
     val sendInteraction = remember { MutableInteractionSource() }
 
     Surface(
-        color = PayamYarTokens.Colors.SurfaceCard.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineDivider),
+        color = PayamYarTokens.Colors.SurfaceCard,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -1168,15 +1147,6 @@ internal fun ChatComposerBar(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .border(
-                            width = 1.dp,
-                            color = if (hasText) {
-                                PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.42f)
-                            } else {
-                                PayamYarTokens.Colors.HairlineBorder
-                            },
-                            shape = RoundedCornerShape(24.dp)
-                        )
                         .testTag(inputTestTag)
                 )
 

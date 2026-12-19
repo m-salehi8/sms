@@ -53,16 +53,18 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Report
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Password
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Report
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -624,7 +626,8 @@ private fun PayamYarAppContent(
                                                     }
                                                 },
                                                 onOpenSettings = { viewModel.setSettingsSheetVisible(true) },
-                                                onOpenSearch = { viewModel.toggleSearch(true) }
+                                                onOpenSearch = { viewModel.toggleSearch(true) },
+                                                onNewMessageClick = viewModel::openNewMessageScreen
                                             )
 
                                             // Active Tab Content
@@ -877,7 +880,8 @@ private fun ShowcaseTopHeader(
     onCloseSearch: () -> Unit,
     onSyncClick: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenSearch: () -> Unit
+    onOpenSearch: () -> Unit,
+    onNewMessageClick: () -> Unit
 ) {
     val display = LocalDisplaySettings.current
     val isRtl = display.isRtl
@@ -932,15 +936,15 @@ private fun ShowcaseTopHeader(
                             )
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+                        shape = RoundedCornerShape(PayamYarTokens.Radii.Search),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = PayamYarTokens.Colors.SurfaceCard,
-                            unfocusedContainerColor = PayamYarTokens.Colors.SurfaceCard,
-                            focusedBorderColor = PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.55f),
-                            unfocusedBorderColor = PayamYarTokens.Colors.HairlineBorder,
+                            focusedContainerColor = PayamYarTokens.Colors.SearchField,
+                            unfocusedContainerColor = PayamYarTokens.Colors.SearchField,
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
                             focusedTextColor = TextPrimary,
                             unfocusedTextColor = TextPrimary,
-                            cursorColor = PayamYarTokens.Colors.AccentBlueBright
+                            cursorColor = PayamYarTokens.Colors.AccentBlue
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -988,102 +992,77 @@ private fun ShowcaseTopHeader(
             }
 
             HeaderState.NORMAL -> {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.displaySmall,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // On non-Inbox tabs, keep search button handy in header
-                        if (selectedTab != AppTab.INBOX) {
-                            CircularIconButton(
-                                icon = Icons.Rounded.Search,
-                                contentDescription = "Search messages",
-                                onClick = onOpenSearch,
-                                testTagName = "topbar_search_button"
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("topbar_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = if (isRtl) "تنظیمات" else "Settings",
+                                tint = PayamYarTokens.Colors.AccentBlue
                             )
                         }
-
-                        // Subtle Sync button
-                        val syncInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = onSyncClick,
-                            interactionSource = syncInteraction,
-                            shape = CircleShape,
-                            color = PayamYarTokens.Colors.SurfaceCard,
-                            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .pressScale(syncInteraction)
-                                .testTag("topbar_sync_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onSyncClick,
+                                modifier = Modifier.testTag("topbar_sync_button")
+                            ) {
                                 if (isSyncing) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        color = PayamYarTokens.Colors.AccentBlueBright,
+                                        color = PayamYarTokens.Colors.AccentBlue,
                                         strokeWidth = 2.dp
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = "Sync messages",
-                                        tint = TextSecondary,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = PayamYarTokens.Colors.AccentBlue
+                                    )
+                                }
+                            }
+                            if (selectedTab != AppTab.INBOX) {
+                                IconButton(
+                                    onClick = onOpenSearch,
+                                    modifier = Modifier.testTag("topbar_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = "Search messages",
+                                        tint = PayamYarTokens.Colors.AccentBlue
+                                    )
+                                }
+                            }
+                            if (selectedTab == AppTab.INBOX) {
+                                IconButton(
+                                    onClick = onNewMessageClick,
+                                    modifier = Modifier.testTag("compose_sms_pill_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = if (isRtl) "پیام جدید" else "New message",
+                                        tint = PayamYarTokens.Colors.AccentBlue
                                     )
                                 }
                             }
                         }
-
-                        // Showcase circular profile / settings avatar
-                        val avatarInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = onOpenSettings,
-                            interactionSource = avatarInteraction,
-                            shape = CircleShape,
-                            color = Color.Transparent,
-                            border = BorderStroke(1.5.dp, PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.55f)),
-                            modifier = Modifier
-                                .size(48.dp)
-                                .pressScale(avatarInteraction)
-                                .testTag("topbar_settings_button")
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                PayamYarTokens.Colors.AccentBlue.copy(alpha = 0.36f),
-                                                PayamYarTokens.Colors.AccentPurple.copy(alpha = 0.36f)
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Person,
-                                    contentDescription = if (isRtl) "تنظیمات" else "Profile & Settings",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
                     }
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.displaySmall,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)
+                    )
                 }
             }
         }
@@ -1122,69 +1101,34 @@ private fun FloatingShowcaseBottomBar(
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
 
     Surface(
-        shape = RoundedCornerShape(PayamYarTokens.Radii.FloatingBar),
-        color = PayamYarTokens.Colors.SurfaceFloatingBar,
-        border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorderStrong),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        color = PayamYarTokens.Colors.TabBar,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        ) {
-            val slotWidth = maxWidth / tabs.size
-            val indicatorOffset by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = MotionTokens.standardSpring(display.reduceMotion),
-                label = "floatingTabPillOffset"
-            )
-            val activeAccent by animateColorAsState(
-                targetValue = tabAccent(selectedTab),
-                animationSpec = MotionTokens.microTween(display.reduceMotion),
-                label = "floatingTabAccent"
-            )
-
-            // Sliding active pill background (RTL-safe: offset uses start-relative X)
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(slotWidth)
-                    .height(50.dp)
-                    .padding(horizontal = 4.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(activeAccent.copy(alpha = 0.16f))
-                    .border(1.dp, activeAccent.copy(alpha = 0.34f), RoundedCornerShape(20.dp))
-            )
-
+        Column {
+            HorizontalDivider(color = PayamYarTokens.Colors.HairlineDivider, thickness = 0.4.dp)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEach { tab ->
                     val selected = tab == selectedTab
                     val (filledIcon, outlinedIcon) = tabIcons(tab)
-                    val accent = tabAccent(tab)
                     val interactionSource = remember { MutableInteractionSource() }
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected && !display.reduceMotion) 1.12f else 1f,
-                        animationSpec = MotionTokens.bouncySpring(display.reduceMotion),
-                        label = "tabIconScale"
-                    )
-                    val iconColor by animateColorAsState(
-                        targetValue = if (selected) accent else TextMuted,
-                        animationSpec = MotionTokens.microTween(display.reduceMotion),
-                        label = "tabIconTint"
-                    )
+                    val iconColor = if (selected) PayamYarTokens.Colors.AccentBlue else TextMuted
+                    val label = when (tab) {
+                        AppTab.INBOX -> if (display.isRtl) "پیام‌ها" else "Chats"
+                        AppTab.DISCOUNTS -> if (display.isRtl) "تخفیف" else "Coupons"
+                        AppTab.BANKING -> if (display.isRtl) "بانکی" else "Banking"
+                        AppTab.OTP_ORDERS -> if (display.isRtl) "کدها" else "Codes"
+                        AppTab.SPAM -> if (display.isRtl) "هرزنامه" else "Spam"
+                    }
 
-                    Box(
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
                             .minimumInteractiveComponentSize()
-                            .pressScale(interactionSource)
-                            .clip(RoundedCornerShape(20.dp))
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = null,
@@ -1196,51 +1140,43 @@ private fun FloatingShowcaseBottomBar(
                                 }
                             )
                             .testTag("nav_tab_${tab.name.lowercase()}"),
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
-                            ) {
-                                if (tab == AppTab.INBOX && unreadInboxCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = PayamYarTokens.Colors.AccentBlue,
-                                                modifier = Modifier.size(8.dp)
-                                            )
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = if (selected) filledIcon else outlinedIcon,
-                                            contentDescription = tab.labelFa,
-                                            tint = iconColor,
-                                            modifier = Modifier.size(22.dp)
+                        if (tab == AppTab.INBOX && unreadInboxCount > 0) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = PayamYarTokens.Colors.AccentBlue) {
+                                        Text(
+                                            text = PersianFormatters.formatIntFa(
+                                                unreadInboxCount,
+                                                display.usePersianDigits
+                                            ),
+                                            color = Color.White
                                         )
                                     }
-                                } else {
-                                    Icon(
-                                        imageVector = if (selected) filledIcon else outlinedIcon,
-                                        contentDescription = tab.labelFa,
-                                        tint = iconColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
                                 }
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) filledIcon else outlinedIcon,
+                                    contentDescription = label,
+                                    tint = iconColor,
+                                    modifier = Modifier.size(24.dp)
+                                )
                             }
-                            // Subtle active dot underline
-                            Box(
-                                modifier = Modifier
-                                    .size(width = if (selected) 14.dp else 0.dp, height = 2.5.dp)
-                                    .clip(CircleShape)
-                                    .background(if (selected) accent else Color.Transparent)
+                        } else {
+                            Icon(
+                                imageVector = if (selected) filledIcon else outlinedIcon,
+                                contentDescription = label,
+                                tint = iconColor,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = iconColor,
+                            maxLines = 1
+                        )
                     }
                 }
             }
