@@ -17,19 +17,29 @@ import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.ClassifiedSmsEntity
+import com.example.data.local.PayamYarDatabase
 import com.example.data.model.SmsCategory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 object SmsNotificationHelper {
 
     private const val LEGACY_CHANNEL_MESSAGES = "payamyar_messages"
     private const val CHANNEL_MESSAGES = "payamyar_messages_mellow_v2"
     private const val CHANNEL_SILENT = "payamyar_silent_categories"
+    private const val GROUP_PREFIX = "payamyar_thread_"
+    private const val SUMMARY_ID_BASE = 0x51000000
     const val EXTRA_OPEN_SENDER = "extra_open_sender"
     const val EXTRA_COPY_CODE = "extra_copy_code"
+    const val EXTRA_MARK_READ_SENDER = "extra_mark_read_sender"
+    const val ACTION_MARK_AS_READ = "com.example.sms.MARK_AS_READ"
 
     private fun mellowSoundUri(context: Context): Uri {
         return Uri.parse("android.resource://${context.packageName}/${R.raw.mellow_chime}")
@@ -88,6 +98,14 @@ object SmsNotificationHelper {
         runCatching { NotificationManagerCompat.from(context).cancelAll() }
     }
 
+    fun cancelThreadNotifications(context: Context, senderAddress: String) {
+        runCatching {
+            val manager = NotificationManagerCompat.from(context)
+            manager.cancel(summaryNotificationId(senderAddress))
+            manager.cancel(threadNotificationId(senderAddress))
+        }
+    }
+
     fun showIncomingSmsNotification(context: Context, sms: ClassifiedSmsEntity) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -102,13 +120,14 @@ object SmsNotificationHelper {
         if (category == SmsCategory.SPAM) return
 
         val channelId = if (category == SmsCategory.DISCOUNT) CHANNEL_SILENT else CHANNEL_MESSAGES
+        val groupKey = groupKeyFor(sms.senderAddress)
         val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_OPEN_SENDER, sms.senderAddress)
         }
         val contentPendingIntent = PendingIntent.getActivity(
             context,
-            sms.senderAddress.hashCode(),
+            threadNotificationId(sms.senderAddress),
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -121,13 +140,24 @@ object SmsNotificationHelper {
             else -> sms.senderName.ifBlank { sms.senderAddress }
         }
 
+        val senderPerson = Person.Builder()
+            .setName(sms.senderName.ifBlank { sms.senderAddress })
+            .setKey(sms.senderAddress)
+            .build()
+
+        val messagingStyle = NotificationCompat.MessagingStyle(senderPerson)
+            .setConversationTitle(sms.senderName.ifBlank { sms.senderAddress })
+            .addMessage(sms.body, sms.timestamp, senderPerson)
+
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(sms.body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(sms.body))
+            .setStyle(messagingStyle)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
+            .setGroup(groupKey)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(
                 if (channelId == CHANNEL_MESSAGES) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_LOW
@@ -137,6 +167,18 @@ object SmsNotificationHelper {
             builder.setSound(mellowSoundUri(context))
             builder.setVibrate(longArrayOf(0L, 65L))
         }
+
+        val markReadIntent = Intent(context, MarkAsReadActionReceiver::class.java).apply {
+            action = ACTION_MARK_AS_READ
+            putExtra(EXTRA_MARK_READ_SENDER, sms.senderAddress)
+        }
+        val markReadPendingIntent = PendingIntent.getBroadcast(
+            context,
+            threadNotificationId(sms.senderAddress) xor 0x2a,
+            markReadIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        builder.addAction(0, "Mark as Read", markReadPendingIntent)
 
         val copyableCode = sms.otpCode ?: sms.promoCode ?: sms.trackingCode
         if (!copyableCode.isNullOrBlank()) {
@@ -149,12 +191,43 @@ object SmsNotificationHelper {
                 copyIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(0, "Copy $copyableCode", copyPendingIntent)
+            val copyLabel = if (!sms.otpCode.isNullOrBlank()) "Copy OTP" else "Copy $copyableCode"
+            builder.addAction(0, copyLabel, copyPendingIntent)
         }
 
+        val summary = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(sms.senderName.ifBlank { sms.senderAddress })
+            .setContentText(sms.body)
+            .setStyle(
+                NotificationCompat.InboxStyle()
+                    .setSummaryText(sms.senderName.ifBlank { sms.senderAddress })
+                    .addLine(sms.body)
+            )
+            .setGroup(groupKey)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setContentIntent(contentPendingIntent)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+
         runCatching {
-            NotificationManagerCompat.from(context).notify(sms.id.toInt(), builder.build())
+            val manager = NotificationManagerCompat.from(context)
+            manager.notify(threadNotificationId(sms.senderAddress), builder.build())
+            manager.notify(summaryNotificationId(sms.senderAddress), summary.build())
         }
+    }
+
+    internal fun groupKeyFor(senderAddress: String): String {
+        return GROUP_PREFIX + SmsAddressUtils.canonical(senderAddress).ifBlank { senderAddress }
+    }
+
+    internal fun threadNotificationId(senderAddress: String): Int {
+        val hash = SmsAddressUtils.canonical(senderAddress).ifBlank { senderAddress }.hashCode()
+        return if (hash == 0) 1 else hash
+    }
+
+    internal fun summaryNotificationId(senderAddress: String): Int {
+        return SUMMARY_ID_BASE xor threadNotificationId(senderAddress)
     }
 }
 
@@ -164,5 +237,28 @@ class CopyCodeActionReceiver : BroadcastReceiver() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText("SMS Code", code))
         Toast.makeText(context, "Copied $code", Toast.LENGTH_SHORT).show()
+    }
+}
+
+class MarkAsReadActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != SmsNotificationHelper.ACTION_MARK_AS_READ &&
+            intent.action != null
+        ) {
+            return
+        }
+        val sender = intent.getStringExtra(SmsNotificationHelper.EXTRA_MARK_READ_SENDER) ?: return
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val dao = PayamYarDatabase.getInstance(appContext).smsDao()
+                dao.markThreadAsRead(sender)
+                SmsContentReader(appContext).markThreadReadInSystem(sender)
+                SmsNotificationHelper.cancelThreadNotifications(appContext, sender)
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 }

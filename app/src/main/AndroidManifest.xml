@@ -85,6 +85,25 @@
             android:name=".sms.CopyCodeActionReceiver"
             android:exported="false" />
 
+        <!-- Notification Mark as Read action -->
+        <receiver
+            android:name=".sms.MarkAsReadActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.sms.MARK_AS_READ" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Outgoing SMS send/delivery status -->
+        <receiver
+            android:name=".sms.SmsStatusReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.sms.SMS_SENT" />
+                <action android:name="com.example.sms.SMS_DELIVERED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Required quick-response service for Default SMS App eligibility -->
         <service
             android:name=".sms.HeadlessSmsSendService"

@@ -8,11 +8,16 @@ import com.example.data.model.SmsCategory
 import com.example.data.parser.LocalPersianSmsParser
 import com.example.sms.DefaultSmsRoleHelper
 import com.example.sms.DeviceContact
+import com.example.sms.SmsAddressUtils
 import com.example.sms.SmsContentReader
+import com.example.sms.SmsNotificationHelper
 import com.example.sms.SmsSender
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 data class SyncSummary(
     val totalRead: Int,
@@ -25,6 +30,8 @@ class SmsRepository(
     private val smsContentReader: SmsContentReader,
     private val smsSender: SmsSender
 ) {
+    private val syncMutex = Mutex()
+
     val allMessages: Flow<List<ClassifiedSmsEntity>> = smsDao.observeAll()
 
     fun hasSmsPermission(): Boolean = smsContentReader.hasReadSmsPermission()
@@ -38,41 +45,70 @@ class SmsRepository(
     suspend fun loadContacts(): List<DeviceContact> = smsContentReader.readDeviceContacts()
 
     suspend fun syncDeviceInbox(): SyncSummary = withContext(Dispatchers.IO) {
-        val rawList = smsContentReader.readAllMessages(limit = 500)
-        if (rawList.isEmpty()) return@withContext SyncSummary(0, 0)
+        syncMutex.withLock {
+            val rawList = smsContentReader.readAllMessages(limit = 500)
+            if (rawList.isEmpty()) return@withLock SyncSummary(0, 0)
 
-        val existingIds = smsDao.getAllIds().toHashSet()
-        val newItems = rawList.filter { it.id !in existingIds }.map { raw ->
-            if (raw.isOutgoing) {
-                ClassifiedSmsEntity(
-                    id = raw.id,
-                    senderAddress = raw.senderAddress,
-                    senderName = raw.senderName,
-                    body = raw.body,
-                    timestamp = raw.timestamp,
-                    category = SmsCategory.PERSONAL.name,
-                    classificationSource = ClassificationSource.LOCAL.name,
-                    confidence = 1.0f,
-                    isOutgoing = true,
-                    isRead = true
-                )
-            } else {
-                LocalPersianSmsParser.parse(
-                    id = raw.id,
-                    senderAddress = raw.senderAddress,
-                    senderName = raw.senderName,
-                    body = raw.body,
-                    timestamp = raw.timestamp
-                ).copy(
-                    isOutgoing = false,
-                    isRead = raw.isRead
-                )
+            val existing = smsDao.getAllOnce().toMutableList()
+            val existingIds = existing.map { it.id }.toHashSet()
+            val newItems = mutableListOf<ClassifiedSmsEntity>()
+
+            rawList.forEach { raw ->
+                if (raw.id in existingIds) return@forEach
+
+                val duplicate = existing.firstOrNull { row ->
+                    row.body == raw.body &&
+                        row.isOutgoing == raw.isOutgoing &&
+                        abs(row.timestamp - raw.timestamp) <= 15_000L &&
+                        SmsAddressUtils.matches(row.senderAddress, raw.senderAddress)
+                }
+                if (duplicate != null) {
+                    if (duplicate.id != raw.id) {
+                        smsDao.deleteById(duplicate.id)
+                        val replaced = duplicate.copy(id = raw.id, isRead = raw.isRead || duplicate.isRead)
+                        smsDao.upsert(replaced)
+                        existing.removeAll { it.id == duplicate.id }
+                        existing.add(replaced)
+                        existingIds.remove(duplicate.id)
+                        existingIds.add(raw.id)
+                    }
+                    return@forEach
+                }
+
+                val entity = if (raw.isOutgoing) {
+                    ClassifiedSmsEntity(
+                        id = raw.id,
+                        senderAddress = raw.senderAddress,
+                        senderName = raw.senderName,
+                        body = raw.body,
+                        timestamp = raw.timestamp,
+                        category = SmsCategory.PERSONAL.name,
+                        classificationSource = ClassificationSource.LOCAL.name,
+                        confidence = 1.0f,
+                        isOutgoing = true,
+                        isRead = true
+                    )
+                } else {
+                    LocalPersianSmsParser.parse(
+                        id = raw.id,
+                        senderAddress = raw.senderAddress,
+                        senderName = raw.senderName,
+                        body = raw.body,
+                        timestamp = raw.timestamp
+                    ).copy(
+                        isOutgoing = false,
+                        isRead = raw.isRead
+                    )
+                }
+                newItems.add(entity)
+                existing.add(entity)
+                existingIds.add(raw.id)
             }
+            if (newItems.isNotEmpty()) {
+                smsDao.insertAllIgnore(newItems)
+            }
+            SyncSummary(totalRead = rawList.size, newlyAdded = newItems.size)
         }
-        if (newItems.isNotEmpty()) {
-            smsDao.insertAllIgnore(newItems)
-        }
-        SyncSummary(totalRead = rawList.size, newlyAdded = newItems.size)
     }
 
     suspend fun sendSms(
@@ -94,13 +130,17 @@ class SmsRepository(
 
     suspend fun markThreadRead(senderAddress: String) = withContext(Dispatchers.IO) {
         smsDao.markThreadAsRead(senderAddress)
+        smsDao.getDistinctSenders()
+            .filter { SmsAddressUtils.matches(it, senderAddress) && it != senderAddress }
+            .forEach { smsDao.markThreadAsRead(it) }
         smsContentReader.markThreadReadInSystem(senderAddress)
+        SmsNotificationHelper.cancelThreadNotifications(context, senderAddress)
     }
 
     suspend fun markAllRead(): Int = withContext(Dispatchers.IO) {
         val count = smsDao.markAllAsRead()
         smsContentReader.markAllReadInSystem()
-        com.example.sms.SmsNotificationHelper.cancelAllNotifications(context)
+        SmsNotificationHelper.cancelAllNotifications(context)
         count
     }
 

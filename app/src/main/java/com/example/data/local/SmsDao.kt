@@ -21,6 +21,34 @@ interface SmsDao {
     @Query("SELECT * FROM classified_sms WHERE id = :id")
     suspend fun getById(id: Long): ClassifiedSmsEntity?
 
+    @Query(
+        """
+        SELECT * FROM classified_sms
+        WHERE senderAddress = :senderAddress
+          AND body = :body
+          AND timestamp BETWEEN :fromTimestamp AND :toTimestamp
+        LIMIT 1
+        """
+    )
+    suspend fun findRecentDuplicate(
+        senderAddress: String,
+        body: String,
+        fromTimestamp: Long,
+        toTimestamp: Long
+    ): ClassifiedSmsEntity?
+
+    @Query(
+        """
+        SELECT * FROM classified_sms
+        WHERE isOutgoing = 0
+          AND timestamp BETWEEN :fromTimestamp AND :toTimestamp
+        """
+    )
+    suspend fun getRecentIncoming(
+        fromTimestamp: Long,
+        toTimestamp: Long
+    ): List<ClassifiedSmsEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(items: List<ClassifiedSmsEntity>)
 
@@ -35,6 +63,9 @@ interface SmsDao {
 
     @Query("UPDATE classified_sms SET isRead = 1 WHERE senderAddress = :senderAddress AND isRead = 0")
     suspend fun markThreadAsRead(senderAddress: String)
+
+    @Query("SELECT DISTINCT senderAddress FROM classified_sms")
+    suspend fun getDistinctSenders(): List<String>
 
     @Query("UPDATE classified_sms SET isRead = 1 WHERE isRead = 0")
     suspend fun markAllAsRead(): Int

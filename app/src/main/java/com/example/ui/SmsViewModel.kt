@@ -10,10 +10,13 @@ import com.example.data.model.TransactionType
 import com.example.data.repository.SmsRepository
 import com.example.sms.DeviceContact
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -118,6 +121,7 @@ class SmsViewModel(
     private val repository: SmsRepository
 ) : ViewModel() {
 
+    private var syncJob: Job? = null
     private val navState = MutableStateFlow(NavAndFilterState())
     private val systemState = MutableStateFlow(
         SystemStatusState(
@@ -232,7 +236,7 @@ class SmsViewModel(
             showTestSmsDialog = nav.showTestSmsDialog,
             showSettingsSheet = nav.showSettingsSheet
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = PayamYarUiState(
@@ -307,7 +311,8 @@ class SmsViewModel(
     }
 
     fun syncInbox() {
-        viewModelScope.launch {
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch {
             systemState.value = systemState.value.copy(isSyncing = true)
             try {
                 val summary = repository.syncDeviceInbox()
