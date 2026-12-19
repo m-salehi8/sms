@@ -155,48 +155,7 @@ fun StaggeredEntrance(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val reduceMotion = LocalDisplaySettings.current.reduceMotion
-    val density = LocalDensity.current
-    val initialOffsetPx = remember(density) { with(density) { 12.dp.toPx() } }
-
-    var hasEntered by remember { mutableStateOf(reduceMotion) }
-    val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
-    val translationY = remember { Animatable(if (reduceMotion) 0f else initialOffsetPx) }
-
-    LaunchedEffect(Unit) {
-        if (reduceMotion || hasEntered) {
-            alpha.snapTo(1f)
-            translationY.snapTo(0f)
-            return@LaunchedEffect
-        }
-        val cappedIndex = index.coerceAtMost(MotionTokens.MAX_STAGGER_INDEX)
-        if (cappedIndex > 0) {
-            delay(cappedIndex * MotionTokens.STAGGER_DELAY_MS)
-        }
-        launch {
-            alpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-            )
-        }
-        launch {
-            translationY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = MotionTokens.SPRING_DAMPING_RATIO,
-                    stiffness = MotionTokens.SPRING_STIFFNESS
-                )
-            )
-        }
-        hasEntered = true
-    }
-
-    Box(
-        modifier = modifier.graphicsLayer {
-            this.alpha = alpha.value
-            this.translationY = translationY.value
-        }
-    ) {
+    Box(modifier = modifier) {
         content()
     }
 }
