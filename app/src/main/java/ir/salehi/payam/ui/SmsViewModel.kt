@@ -4,10 +4,21 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import ir.salehi.payam.data.banking.BankingAnalytics
+import ir.salehi.payam.data.banking.BankingTxFilter
+import ir.salehi.payam.data.banking.BankAccountSnapshot
+import ir.salehi.payam.data.banking.JalaliYearMonth
+import ir.salehi.payam.data.discount.DiscountExpiryHelper
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
+import ir.salehi.payam.data.local.SpamBlocklistEntity
+import ir.salehi.payam.data.local.SpamBlocklistType
 import ir.salehi.payam.data.model.SmsCategory
 import ir.salehi.payam.data.model.TransactionType
+import ir.salehi.payam.data.prefs.AppLockMode
+import ir.salehi.payam.data.prefs.OtpCleanupMode
+import ir.salehi.payam.data.prefs.PayamSecurityPrefs
 import ir.salehi.payam.data.repository.SmsRepository
+import ir.salehi.payam.work.PayamWorkScheduler
 import ir.salehi.payam.data.repository.ThreadMetadataSnapshot
 import ir.salehi.payam.sms.DeviceContact
 import ir.salehi.payam.sms.SimLine
@@ -95,7 +106,15 @@ data class PayamYarUiState(
     val newMessageBody: String = "",
     val contacts: List<DeviceContact> = emptyList(),
     val showTestSmsDialog: Boolean = false,
-    val showSettingsSheet: Boolean = false
+    val showSettingsSheet: Boolean = false,
+    val bankingTxFilter: BankingTxFilter = BankingTxFilter.ALL,
+    val bankingJalaliMonth: JalaliYearMonth = JalaliYearMonth.current(),
+    val bankAccounts: List<BankAccountSnapshot> = emptyList(),
+    val hideExpiredDiscounts: Boolean = false,
+    val spamBlocklist: List<SpamBlocklistEntity> = emptyList(),
+    val appLockMode: AppLockMode = AppLockMode.OFF,
+    val hideNotificationBodyOnLockScreen: Boolean = false,
+    val otpCleanupMode: OtpCleanupMode = OtpCleanupMode.OFF
 )
 
 private data class NavAndFilterState(
@@ -115,7 +134,17 @@ private data class NavAndFilterState(
     val newMessageBody: String = "",
     val dismissedDefaultBanner: Boolean = false,
     val showTestSmsDialog: Boolean = false,
-    val showSettingsSheet: Boolean = false
+    val showSettingsSheet: Boolean = false,
+    val bankingTxFilter: BankingTxFilter = BankingTxFilter.ALL,
+    val bankingJalaliYear: Int = JalaliYearMonth.current().year,
+    val bankingJalaliMonthNum: Int = JalaliYearMonth.current().month
+)
+
+private data class SecurityPrefsState(
+    val hideExpiredDiscounts: Boolean = false,
+    val appLockMode: AppLockMode = AppLockMode.OFF,
+    val hideNotificationBodyOnLockScreen: Boolean = false,
+    val otpCleanupMode: OtpCleanupMode = OtpCleanupMode.OFF
 )
 
 private data class SystemStatusState(
@@ -131,7 +160,8 @@ private data class SystemStatusState(
 )
 
 class SmsViewModel(
-    private val repository: SmsRepository
+    private val repository: SmsRepository,
+    private val securityPrefs: PayamSecurityPrefs
 ) : ViewModel() {
 
     private var syncJob: Job? = null
@@ -147,12 +177,37 @@ class SmsViewModel(
         )
     )
 
+    private val securityState = MutableStateFlow(
+        SecurityPrefsState(
+            hideExpiredDiscounts = securityPrefs.hideExpiredDiscounts,
+            appLockMode = securityPrefs.appLockMode,
+            hideNotificationBodyOnLockScreen = securityPrefs.hideNotificationBodyOnLockScreen,
+            otpCleanupMode = securityPrefs.otpCleanupMode
+        )
+    )
+
+    private data class CoreSmsSnapshot(
+        val allMessages: List<ClassifiedSmsEntity>,
+        val threadMeta: ThreadMetadataSnapshot,
+        val blocklist: List<SpamBlocklistEntity>,
+        val nav: NavAndFilterState,
+        val sys: SystemStatusState
+    )
+
     val uiState: StateFlow<PayamYarUiState> = combine(
         repository.allMessages,
         repository.threadMetadata,
+        repository.spamBlocklistEntries,
         navState,
         systemState
-    ) { allMessages, threadMeta, nav, sys ->
+    ) { allMessages, threadMeta, blocklist, nav, sys ->
+        CoreSmsSnapshot(allMessages, threadMeta, blocklist, nav, sys)
+    }.combine(securityState) { core, security ->
+        val allMessages = core.allMessages
+        val threadMeta = core.threadMeta
+        val blocklist = core.blocklist
+        val nav = core.nav
+        val sys = core.sys
         val activeSearchQuery = if (nav.isSearchActive) nav.debouncedSearchQuery else ""
         val filteredMessages = if (activeSearchQuery.isBlank() && nav.searchCategoryFilter == null) {
             allMessages
@@ -169,24 +224,24 @@ class SmsViewModel(
             emptyList()
         }
 
-        val discounts = filteredMessages
+        var discounts = filteredMessages
             .filter { it.categoryEnum == SmsCategory.DISCOUNT && !it.isOutgoing }
             .sortedWith(compareBy<ClassifiedSmsEntity> { it.isCouponUsed }.thenByDescending { it.timestamp })
-
-        val allBanking = filteredMessages.filter { it.categoryEnum == SmsCategory.BANKING && !it.isOutgoing }
-        val availableBanks = allBanking.mapNotNull { it.bankName?.takeIf { b -> b.isNotBlank() } }.distinct().sorted()
-        val filteredBanking = if (nav.selectedBankFilter == null) {
-            allBanking
-        } else {
-            allBanking.filter { it.bankName == nav.selectedBankFilter }
+        if (security.hideExpiredDiscounts && !nav.showUsedCoupons) {
+            discounts = discounts.filter { !DiscountExpiryHelper.isExpired(it) }
         }
 
-        val deposits = filteredBanking
-            .filter { it.transactionTypeEnum == TransactionType.DEPOSIT }
-            .sumOf { normalizeToToman(it.amount ?: 0L, it.currencyLabel) }
-        val withdrawals = filteredBanking
-            .filter { it.transactionTypeEnum == TransactionType.WITHDRAWAL }
-            .sumOf { normalizeToToman(it.amount ?: 0L, it.currencyLabel) }
+        val allBanking = filteredMessages.filter { it.categoryEnum == SmsCategory.BANKING && !it.isOutgoing }
+        val jalaliMonth = JalaliYearMonth(nav.bankingJalaliYear, nav.bankingJalaliMonthNum)
+        var monthBanking = BankingAnalytics.filterByMonth(allBanking, jalaliMonth)
+        monthBanking = BankingAnalytics.filterByTxType(monthBanking, nav.bankingTxFilter)
+        val filteredBanking = if (nav.selectedBankFilter == null) {
+            monthBanking
+        } else {
+            monthBanking.filter { it.bankName == nav.selectedBankFilter }
+        }
+        val bankAccounts = BankingAnalytics.detectAccounts(monthBanking)
+        val bankingTotals = BankingAnalytics.computeTotals(filteredBanking, ::normalizeToToman)
 
         val otps = filteredMessages.filter { it.categoryEnum == SmsCategory.OTP && !it.isOutgoing }
         val orders = filteredMessages.filter { it.categoryEnum == SmsCategory.ORDER && !it.isOutgoing }
@@ -250,12 +305,15 @@ class SmsViewModel(
             orders = orders,
             spams = spams,
             totalUnreadCount = totalUnread,
-            bankingTotals = BankingTotals(
-                totalDeposits = deposits,
-                totalWithdrawals = withdrawals,
-                currencyLabel = "Toman",
-                banks = availableBanks
-            ),
+            bankingTotals = bankingTotals,
+            bankingTxFilter = nav.bankingTxFilter,
+            bankingJalaliMonth = jalaliMonth,
+            bankAccounts = bankAccounts,
+            hideExpiredDiscounts = security.hideExpiredDiscounts,
+            spamBlocklist = blocklist,
+            appLockMode = security.appLockMode,
+            hideNotificationBodyOnLockScreen = security.hideNotificationBodyOnLockScreen,
+            otpCleanupMode = security.otpCleanupMode,
             selectedTab = nav.selectedTab,
             otpOrderSegment = nav.otpOrderSegment,
             isSearchActive = nav.isSearchActive,
@@ -613,8 +671,93 @@ class SmsViewModel(
         navState.value = navState.value.copy(selectedBankFilter = bank)
     }
 
+    fun selectBankingTxFilter(filter: BankingTxFilter) {
+        navState.value = navState.value.copy(bankingTxFilter = filter)
+    }
+
+    fun selectBankingJalaliMonth(month: JalaliYearMonth) {
+        navState.value = navState.value.copy(
+            bankingJalaliYear = month.year,
+            bankingJalaliMonthNum = month.month,
+            selectedBankFilter = null
+        )
+    }
+
+    fun shiftBankingJalaliMonth(delta: Int) {
+        var cursor = JalaliYearMonth(navState.value.bankingJalaliYear, navState.value.bankingJalaliMonthNum)
+        repeat(kotlin.math.abs(delta)) {
+            cursor = if (delta < 0) cursor.previous() else cursor.next()
+        }
+        selectBankingJalaliMonth(cursor)
+    }
+
     fun toggleShowUsedCoupons() {
         navState.value = navState.value.copy(showUsedCoupons = !navState.value.showUsedCoupons)
+    }
+
+    fun toggleHideExpiredDiscounts() {
+        val next = !securityState.value.hideExpiredDiscounts
+        securityPrefs.hideExpiredDiscounts = next
+        securityState.value = securityState.value.copy(hideExpiredDiscounts = next)
+    }
+
+    fun setAppLockMode(mode: AppLockMode) {
+        securityPrefs.appLockMode = mode
+        securityState.value = securityState.value.copy(appLockMode = mode)
+    }
+
+    fun setHideNotificationBodyOnLockScreen(enabled: Boolean) {
+        securityPrefs.hideNotificationBodyOnLockScreen = enabled
+        securityState.value = securityState.value.copy(hideNotificationBodyOnLockScreen = enabled)
+    }
+
+    fun setOtpCleanupMode(mode: OtpCleanupMode) {
+        securityPrefs.otpCleanupMode = mode
+        securityState.value = securityState.value.copy(otpCleanupMode = mode)
+        PayamWorkScheduler.refreshOtpCleanup(securityPrefs.appContext)
+    }
+
+    fun addSpamBlocklistEntry(type: SpamBlocklistType, value: String) {
+        viewModelScope.launch {
+            repository.addSpamBlocklistEntry(type, value)
+            systemState.value = systemState.value.copy(statusToast = "Added to blocklist")
+        }
+    }
+
+    fun removeSpamBlocklistEntry(id: Long) {
+        viewModelScope.launch { repository.removeSpamBlocklistEntry(id) }
+    }
+
+    fun sendPromoOptOut11(senderAddress: String, senderName: String) {
+        viewModelScope.launch {
+            try {
+                repository.sendPromoOptOut11(senderAddress, senderName)
+                systemState.value = systemState.value.copy(statusToast = "Sent لغو11 and muted thread")
+            } catch (e: Exception) {
+                systemState.value = systemState.value.copy(
+                    statusToast = e.localizedMessage ?: "Could not send opt-out SMS"
+                )
+            }
+        }
+    }
+
+    fun scheduleSms(
+        recipientAddress: String,
+        recipientName: String,
+        body: String,
+        scheduledAtMillis: Long,
+        subscriptionId: Int?
+    ) {
+        viewModelScope.launch {
+            repository.scheduleSms(
+                recipientAddress = recipientAddress,
+                recipientName = recipientName,
+                body = body,
+                scheduledAtMillis = scheduledAtMillis,
+                subscriptionId = subscriptionId
+            )
+            systemState.value = systemState.value.copy(statusToast = "SMS scheduled")
+        }
     }
 
     fun openSmsDetail(id: Long) {
@@ -811,11 +954,12 @@ class SmsViewModel(
     }
 
     class Factory(
-        private val repository: SmsRepository
+        private val repository: SmsRepository,
+        private val securityPrefs: PayamSecurityPrefs
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SmsViewModel(repository) as T
+            return SmsViewModel(repository, securityPrefs) as T
         }
     }
 }

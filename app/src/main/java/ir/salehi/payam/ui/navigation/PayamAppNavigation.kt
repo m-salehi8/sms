@@ -113,7 +113,9 @@ import ir.salehi.payam.sms.DefaultSmsRoleHelper
 import ir.salehi.payam.sms.SmsAddressUtils
 import ir.salehi.payam.sms.SmsContentReader
 import ir.salehi.payam.ui.components.MotionTokens
+import ir.salehi.payam.ui.components.JalaliSchedulePickerSheet
 import ir.salehi.payam.ui.components.SettingsBottomSheet
+import ir.salehi.payam.data.prefs.AppLockMode
 import ir.salehi.payam.ui.components.SmsDetailBottomSheet
 import ir.salehi.payam.ui.components.TestSmsDialog
 import ir.salehi.payam.ui.components.pressScale
@@ -179,6 +181,17 @@ internal fun PayamWorkspaceNavigation(
     val isRtl = effectiveDisplay.isRtl
 
     var pendingSendAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var bankingUnlocked by remember { mutableStateOf(false) }
+    var showSchedulePicker by remember { mutableStateOf(false) }
+    var pendingSchedule by remember {
+        mutableStateOf<Triple<String, String, String>?>(null)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(uiState.selectedTab, uiState.appLockMode) {
+        if (uiState.appLockMode == AppLockMode.BANKING_ONLY && uiState.selectedTab == AppTab.BANKING) {
+            bankingUnlocked = false
+        }
+    }
 
     val showToast: (String) -> Unit = remember {
         { message ->
@@ -414,7 +427,16 @@ internal fun PayamWorkspaceNavigation(
                                     viewModel.sendNewMessage(number, name, body)
                                 }
                             },
-                            onBack = viewModel::closeNewMessageScreen
+                            onBack = viewModel::closeNewMessageScreen,
+                            onScheduleClick = {
+                                val body = uiState.newMessageBody.trim()
+                                if (body.isNotBlank()) {
+                                    val thread = uiState.allThreadsBySender[uiState.newMessageRecipient]
+                                    val name = thread?.senderName ?: uiState.newMessageRecipient
+                                    pendingSchedule = Triple(uiState.newMessageRecipient, name, body)
+                                    showSchedulePicker = true
+                                }
+                            }
                         )
                     }
 
@@ -473,6 +495,13 @@ internal fun PayamWorkspaceNavigation(
                                         thread.senderName == thread.senderAddress ||
                                             SmsAddressUtils.looksLikePhoneNumber(thread.senderName)
                                         ),
+                                onScheduleClick = {
+                                    val body = uiState.selectedThreadDraftText.trim()
+                                    if (body.isNotBlank()) {
+                                        pendingSchedule = Triple(thread.senderAddress, thread.senderName, body)
+                                        showSchedulePicker = true
+                                    }
+                                },
                                 onAddToContacts = {
                                     runCatching {
                                         context.startActivity(
@@ -605,19 +634,44 @@ internal fun PayamWorkspaceNavigation(
                                                         AppTab.DISCOUNTS -> DiscountsScreen(
                                                             discounts = uiState.discounts,
                                                             showUsedCoupons = uiState.showUsedCoupons,
+                                                            hideExpiredOffers = uiState.hideExpiredDiscounts,
+                                                            onToggleHideExpired = viewModel::toggleHideExpiredDiscounts,
                                                             onToggleShowUsed = viewModel::toggleShowUsedCoupons,
                                                             onToggleUsed = viewModel::toggleCouponUsed,
                                                             onOpenDetail = viewModel::openSmsDetail,
                                                             onCopiedFeedback = showToast
                                                         )
 
-                                                        AppTab.BANKING -> BankingScreen(
-                                                            transactions = uiState.banking,
-                                                            totals = uiState.bankingTotals,
-                                                            selectedBank = uiState.selectedBankFilter,
-                                                            onSelectBank = viewModel::selectBankFilter,
-                                                            onOpenDetail = viewModel::openSmsDetail
-                                                        )
+                                                        AppTab.BANKING -> {
+                                                            if (uiState.appLockMode == AppLockMode.BANKING_ONLY && !bankingUnlocked) {
+                                                                ir.salehi.payam.ui.security.BankingLockPlaceholder(
+                                                                    onUnlockRequest = {
+                                                                        val activity = context as? androidx.fragment.app.FragmentActivity
+                                                                        if (activity != null) {
+                                                                            ir.salehi.payam.security.BiometricLockController.showUnlockPrompt(
+                                                                                activity = activity,
+                                                                                mode = AppLockMode.BANKING_ONLY,
+                                                                                onUnlocked = { bankingUnlocked = true }
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                )
+                                                            } else {
+                                                                BankingScreen(
+                                                                    transactions = uiState.banking,
+                                                                    totals = uiState.bankingTotals,
+                                                                    selectedBank = uiState.selectedBankFilter,
+                                                                    onSelectBank = viewModel::selectBankFilter,
+                                                                    onOpenDetail = viewModel::openSmsDetail,
+                                                                    jalaliMonth = uiState.bankingJalaliMonth,
+                                                                    onPreviousMonth = { viewModel.shiftBankingJalaliMonth(-1) },
+                                                                    onNextMonth = { viewModel.shiftBankingJalaliMonth(1) },
+                                                                    txFilter = uiState.bankingTxFilter,
+                                                                    onSelectTxFilter = viewModel::selectBankingTxFilter,
+                                                                    bankAccounts = uiState.bankAccounts
+                                                                )
+                                                            }
+                                                        }
 
                                                         AppTab.OTP_ORDERS -> OtpAndOrdersScreen(
                                                             otps = uiState.otps,
@@ -630,6 +684,10 @@ internal fun PayamWorkspaceNavigation(
 
                                                         AppTab.SPAM -> SpamScreen(
                                                             spams = uiState.spams,
+                                                            blocklist = uiState.spamBlocklist,
+                                                            onAddBlocklistEntry = viewModel::addSpamBlocklistEntry,
+                                                            onRemoveBlocklistEntry = viewModel::removeSpamBlocklistEntry,
+                                                            onOptOut11 = viewModel::sendPromoOptOut11,
                                                             onOpenDetail = viewModel::openSmsDetail
                                                         )
                                                     }
@@ -771,9 +829,45 @@ internal fun PayamWorkspaceNavigation(
             onMarkAllRead = viewModel::markAllAsRead,
             onReclassifyAll = viewModel::reclassifyAllMessages,
             onOpenTestSms = { viewModel.setTestSmsDialogVisible(true) },
-            onRequestPermissions = requestAllPermissions
+            onRequestPermissions = requestAllPermissions,
+            appLockMode = uiState.appLockMode,
+            onAppLockModeChange = viewModel::setAppLockMode,
+            hideNotificationBodyOnLockScreen = uiState.hideNotificationBodyOnLockScreen,
+            onHideNotificationBodyChange = viewModel::setHideNotificationBodyOnLockScreen,
+            otpCleanupMode = uiState.otpCleanupMode,
+            onOtpCleanupModeChange = viewModel::setOtpCleanupMode
         )
     }
+
+    JalaliSchedulePickerSheet(
+        visible = showSchedulePicker,
+        onDismiss = {
+            showSchedulePicker = false
+            pendingSchedule = null
+        },
+        onConfirm = { scheduledAtMillis ->
+            val pending = pendingSchedule
+            if (pending != null) {
+                ensureSendPermissionThen {
+                    viewModel.scheduleSms(
+                        recipientAddress = pending.first,
+                        recipientName = pending.second,
+                        body = pending.third,
+                        scheduledAtMillis = scheduledAtMillis,
+                        subscriptionId = uiState.selectedThreadSubscriptionId
+                    )
+                    if (uiState.selectedThreadSender != null) {
+                        viewModel.updateThreadDraft("")
+                    } else {
+                        viewModel.updateNewMessageBody("")
+                        viewModel.closeNewMessageScreen()
+                    }
+                }
+            }
+            pendingSchedule = null
+            showSchedulePicker = false
+        }
+    )
 
     // Manual / Test SMS Dialog (accessible from Settings)
     if (uiState.showTestSmsDialog) {

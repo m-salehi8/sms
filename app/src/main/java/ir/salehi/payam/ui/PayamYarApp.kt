@@ -8,7 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ir.salehi.payam.data.prefs.AppLockMode
 import ir.salehi.payam.ui.navigation.PayamWorkspaceNavigation
+import ir.salehi.payam.ui.security.AppLockGate
 import ir.salehi.payam.ui.screens.InboxSmartFilter
 import ir.salehi.payam.ui.theme.DisplaySettings
 import ir.salehi.payam.ui.theme.PayamYarTheme
@@ -73,7 +77,15 @@ fun PayamYarApp(viewModel: SmsViewModel) {
         }
     }
 
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
     PayamYarTheme(displaySettings = displaySettings) {
+        AppLockGate(
+            lockMode = uiState.appLockMode,
+            bankingOnlyLocked = false,
+            onBankingUnlock = {},
+            onRequestUnlock = {}
+        ) {
         PayamWorkspaceNavigation(
             viewModel = viewModel,
             displaySettings = displaySettings,
@@ -91,5 +103,6 @@ fun PayamYarApp(viewModel: SmsViewModel) {
                 }
             }
         )
+        }
     }
 }

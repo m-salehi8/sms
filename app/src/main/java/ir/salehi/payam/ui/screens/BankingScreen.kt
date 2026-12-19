@@ -46,8 +46,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.salehi.payam.data.banking.BankingTxFilter
+import ir.salehi.payam.data.banking.BankAccountSnapshot
+import ir.salehi.payam.data.banking.JalaliYearMonth
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
 import ir.salehi.payam.data.model.TransactionType
+import ir.salehi.payam.ui.screens.banking.BankingAccountCardsRow
+import ir.salehi.payam.ui.screens.banking.BankingMonthSelector
+import ir.salehi.payam.ui.screens.banking.BankingTxTypeChips
 import ir.salehi.payam.ui.BankingTotals
 import ir.salehi.payam.ui.components.EmptyCategoryCard
 import ir.salehi.payam.ui.components.HairlineCard
@@ -74,6 +80,12 @@ fun BankingScreen(
     selectedBank: String?,
     onSelectBank: (String?) -> Unit,
     onOpenDetail: (Long) -> Unit,
+    jalaliMonth: JalaliYearMonth,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    txFilter: BankingTxFilter,
+    onSelectTxFilter: (BankingTxFilter) -> Unit,
+    bankAccounts: List<BankAccountSnapshot>,
     modifier: Modifier = Modifier
 ) {
     val display = LocalDisplaySettings.current
@@ -83,8 +95,30 @@ fun BankingScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item(key = "banking_month") {
+            BankingMonthSelector(
+                month = jalaliMonth,
+                onPrevious = onPreviousMonth,
+                onNext = onNextMonth
+            )
+        }
+
         item(key = "banking_hero") {
-            BankingSummaryHeroCard(totals = totals, txCount = transactions.size)
+            BankingSummaryHeroCard(
+                totals = totals,
+                txCount = transactions.size,
+                monthLabel = jalaliMonth.label(display.isRtl)
+            )
+        }
+
+        item(key = "banking_tx_filters") {
+            BankingTxTypeChips(selected = txFilter, onSelect = onSelectTxFilter)
+        }
+
+        if (bankAccounts.isNotEmpty()) {
+            item(key = "bank_accounts_row") {
+                BankingAccountCardsRow(accounts = bankAccounts)
+            }
         }
 
         if (totals.banks.isNotEmpty()) {
@@ -168,7 +202,8 @@ fun BankingScreen(
 @Composable
 private fun BankingSummaryHeroCard(
     totals: BankingTotals,
-    txCount: Int
+    txCount: Int,
+    monthLabel: String
 ) {
     val display = LocalDisplaySettings.current
     val net = totals.totalDeposits - totals.totalWithdrawals
@@ -197,7 +232,7 @@ private fun BankingSummaryHeroCard(
             ) {
                 Column {
                     Text(
-                        text = if (display.isRtl) "خالص جریان نقدی" else "Net Banking Cash Flow",
+                        text = if (display.isRtl) "خلاصه $monthLabel" else "Summary · $monthLabel",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
@@ -231,7 +266,7 @@ private fun BankingSummaryHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 LedgerStatPill(
-                    title = if (display.isRtl) "مجموع واریز" else "Total Deposits",
+                    title = if (display.isRtl) "واریز" else "Income",
                     amount = "+ ${PersianFormatters.formatAmountFa(totals.totalDeposits, display.usePersianDigits)}",
                     unit = totals.currencyLabel,
                     accent = BankDepositEmerald,
@@ -239,7 +274,7 @@ private fun BankingSummaryHeroCard(
                     modifier = Modifier.weight(1f)
                 )
                 LedgerStatPill(
-                    title = if (display.isRtl) "مجموع برداشت" else "Total Withdrawals",
+                    title = if (display.isRtl) "برداشت" else "Expense",
                     amount = "- ${PersianFormatters.formatAmountFa(totals.totalWithdrawals, display.usePersianDigits)}",
                     unit = totals.currencyLabel,
                     accent = BankWithdrawalRose,

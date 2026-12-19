@@ -307,7 +307,13 @@ fun SettingsBottomSheet(
     onMarkAllRead: () -> Unit,
     onReclassifyAll: () -> Unit,
     onOpenTestSms: () -> Unit,
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    appLockMode: ir.salehi.payam.data.prefs.AppLockMode = ir.salehi.payam.data.prefs.AppLockMode.OFF,
+    onAppLockModeChange: (ir.salehi.payam.data.prefs.AppLockMode) -> Unit = {},
+    hideNotificationBodyOnLockScreen: Boolean = false,
+    onHideNotificationBodyChange: (Boolean) -> Unit = {},
+    otpCleanupMode: ir.salehi.payam.data.prefs.OtpCleanupMode = ir.salehi.payam.data.prefs.OtpCleanupMode.OFF,
+    onOtpCleanupModeChange: (ir.salehi.payam.data.prefs.OtpCleanupMode) -> Unit = {}
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -416,6 +422,15 @@ fun SettingsBottomSheet(
                     testTagName = "settings_reduce_motion_switch"
                 )
             }
+
+            PrivacySettingsSection(
+                appLockMode = appLockMode,
+                onAppLockModeChange = onAppLockModeChange,
+                hideNotificationBody = hideNotificationBodyOnLockScreen,
+                onHideNotificationBodyChange = onHideNotificationBodyChange,
+                otpCleanupMode = otpCleanupMode,
+                onOtpCleanupModeChange = onOtpCleanupModeChange
+            )
 
             // Default SMS App Status Card
             Surface(
@@ -666,7 +681,7 @@ fun SettingsBottomSheet(
 }
 
 @Composable
-private fun DisplayToggleRow(
+internal fun DisplayToggleRow(
     icon: ImageVector,
     accent: Color,
     title: String,

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -71,7 +72,8 @@ fun MessageComposerBar(
     onAttachClick: (() -> Unit)? = null,
     availableSimLines: List<SimLine> = emptyList(),
     selectedSubscriptionId: Int? = null,
-    onSelectSim: ((Int?) -> Unit)? = null
+    onSelectSim: ((Int?) -> Unit)? = null,
+    onScheduleClick: (() -> Unit)? = null
 ) {
     val display = LocalDisplaySettings.current
     val smsPartHint = smsPartSummaryEn(text)
@@ -118,6 +120,29 @@ fun MessageComposerBar(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (onScheduleClick != null && hasText) {
+                    val scheduleInteraction = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = onScheduleClick,
+                        interactionSource = scheduleInteraction,
+                        shape = CircleShape,
+                        color = PayamYarTokens.Colors.SurfaceElevated,
+                        border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .pressScale(scheduleInteraction)
+                            .testTag("chat_schedule_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = if (display.isRtl) "زمان‌بندی" else "Schedule",
+                                tint = PayamYarTokens.Colors.AccentBlueBright,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
                 if (onAttachClick != null) {
                     val attachInteraction = remember { MutableInteractionSource() }
                     Surface(

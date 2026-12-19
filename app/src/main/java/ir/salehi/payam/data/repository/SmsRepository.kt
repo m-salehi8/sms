@@ -3,8 +3,15 @@ package ir.salehi.payam.data.repository
 import android.content.Context
 import ir.salehi.payam.data.local.ClassifiedSmsEntity
 import ir.salehi.payam.data.local.ConversationThreadEntity
+import ir.salehi.payam.data.local.PayamYarDatabase
+import ir.salehi.payam.data.local.ScheduledSmsEntity
+import ir.salehi.payam.data.local.ScheduledSmsStatus
+import ir.salehi.payam.data.local.SpamBlocklistEntity
+import ir.salehi.payam.data.local.SpamBlocklistType
 import ir.salehi.payam.data.local.SmsDao
 import ir.salehi.payam.data.local.ThreadDao
+import ir.salehi.payam.data.spam.SpamOptOutHelper
+import ir.salehi.payam.work.PayamWorkScheduler
 import ir.salehi.payam.data.search.SmsSearchHelper
 import ir.salehi.payam.data.model.ClassificationSource
 import ir.salehi.payam.data.model.SmsCategory
@@ -48,7 +55,13 @@ class SmsRepository(
 ) {
     private val syncMutex = Mutex()
 
+    private val spamBlocklistDao get() = PayamYarDatabase.getInstance(context).spamBlocklistDao()
+    private val scheduledSmsDao get() = PayamYarDatabase.getInstance(context).scheduledSmsDao()
+
     val allMessages: Flow<List<ClassifiedSmsEntity>> = smsDao.observeAll()
+
+    val spamBlocklistEntries: Flow<List<SpamBlocklistEntity>> =
+        PayamYarDatabase.getInstance(context).spamBlocklistDao().observeAll()
 
     val threadMetadata: Flow<ThreadMetadataSnapshot> = threadDao.observeAll().map { rows ->
         ThreadMetadataSnapshot(
@@ -356,5 +369,50 @@ class SmsRepository(
         val byCategory = SmsSearchHelper.filterByCategory(messages, category)
         if (normalized.isEmpty()) return byCategory
         return byCategory.filter { SmsSearchHelper.matchesMessage(it, normalized) }
+    }
+
+    suspend fun addSpamBlocklistEntry(type: SpamBlocklistType, rawValue: String) = withContext(Dispatchers.IO) {
+        val value = rawValue.trim()
+        if (value.isEmpty()) return@withContext
+        runCatching {
+            spamBlocklistDao.insert(
+                SpamBlocklistEntity(entryType = type.name, value = value)
+            )
+        }
+    }
+
+    suspend fun removeSpamBlocklistEntry(id: Long) = withContext(Dispatchers.IO) {
+        spamBlocklistDao.deleteById(id)
+    }
+
+    suspend fun scheduleSms(
+        recipientAddress: String,
+        recipientName: String,
+        body: String,
+        scheduledAtMillis: Long,
+        subscriptionId: Int?
+    ): Long = withContext(Dispatchers.IO) {
+        val id = scheduledSmsDao.insert(
+            ScheduledSmsEntity(
+                recipientAddress = recipientAddress.trim(),
+                recipientName = recipientName.trim().ifBlank { recipientAddress.trim() },
+                body = body.trim(),
+                scheduledAtMillis = scheduledAtMillis,
+                subscriptionId = subscriptionId,
+                status = ScheduledSmsStatus.PENDING.name
+            )
+        )
+        PayamWorkScheduler.enqueueNextScheduledSms(context)
+        id
+    }
+
+    suspend fun sendPromoOptOut11(senderAddress: String, senderName: String) = withContext(Dispatchers.IO) {
+        sendSms(
+            recipientAddress = senderAddress,
+            recipientName = senderName,
+            body = SpamOptOutHelper.optOutReplyText()
+        )
+        setThreadMuted(senderAddress, muted = true)
+        setThreadArchived(senderAddress, archived = true)
     }
 }

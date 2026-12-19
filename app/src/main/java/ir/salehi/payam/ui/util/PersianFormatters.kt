@@ -407,6 +407,17 @@ object PersianFormatters {
         return (now - timestamp) in 0L..(10 * 60_000L)
     }
 
+    fun formatOtpElapsedBadge(
+        timestamp: Long,
+        now: Long = System.currentTimeMillis(),
+        isRtl: Boolean = true,
+        usePersianDigits: Boolean = false
+    ): String {
+        val minutes = ((now - timestamp).coerceAtLeast(0L) / 60_000L).coerceAtMost(999L)
+        val raw = if (isRtl) "${minutes}دقیقه" else "${minutes}m"
+        return formatDigits(raw, usePersianDigits)
+    }
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))

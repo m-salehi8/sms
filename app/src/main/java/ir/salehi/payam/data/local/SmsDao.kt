@@ -97,4 +97,7 @@ interface SmsDao {
 
     @Query("UPDATE classified_sms SET senderName = :name WHERE senderAddress = :senderAddress")
     suspend fun updateSenderNameForAddress(senderAddress: String, name: String)
+
+    @Query("DELETE FROM classified_sms WHERE category = :otpCategory AND timestamp < :beforeMillis AND isOutgoing = 0")
+    suspend fun deleteOtpsOlderThan(beforeMillis: Long, otpCategory: String)
 }

@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
 import ir.salehi.payam.data.local.PayamYarDatabase
+import ir.salehi.payam.data.prefs.PayamSecurityPrefs
 import ir.salehi.payam.data.repository.SmsRepository
 import ir.salehi.payam.sms.SmsContentReader
 import ir.salehi.payam.sms.SmsNotificationHelper
@@ -43,9 +44,10 @@ class MainActivity : ComponentActivity() {
             smsSender = smsSender
         )
 
+        val securityPrefs = PayamSecurityPrefs(applicationContext)
         viewModel = ViewModelProvider(
             this,
-            SmsViewModel.Factory(repository)
+            SmsViewModel.Factory(repository, securityPrefs)
         )[SmsViewModel::class.java]
 
         handleIncomingIntent(intent)

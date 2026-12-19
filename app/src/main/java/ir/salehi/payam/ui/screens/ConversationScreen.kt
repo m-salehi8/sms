@@ -89,6 +89,7 @@ fun FullScreenConversationView(
     onMarkUnread: (() -> Unit)? = null,
     onAddToContacts: (() -> Unit)? = null,
     showAddToContacts: Boolean = false,
+    onScheduleClick: (() -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -294,6 +295,7 @@ fun FullScreenConversationView(
                 availableSimLines = availableSimLines,
                 selectedSubscriptionId = selectedSubscriptionId,
                 onSelectSim = onSelectSim,
+                onScheduleClick = onScheduleClick,
                 inputTestTag = "chat_message_input",
                 sendTestTag = "chat_send_button"
             )

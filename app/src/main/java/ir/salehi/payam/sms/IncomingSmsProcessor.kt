@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import ir.salehi.payam.data.local.PayamYarDatabase
 import ir.salehi.payam.data.local.SmsDao
+import ir.salehi.payam.data.model.SmsCategory
 import ir.salehi.payam.data.parser.LocalPersianSmsParser
+import ir.salehi.payam.data.spam.SpamBlocklistMatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,13 +73,17 @@ object IncomingSmsProcessor {
 
             val resolvedName = reader.resolveContactName(sender) ?: sender
             val entityId = systemId ?: syntheticId(sender, timestamp)
-            val parsed = LocalPersianSmsParser.parse(
+            val blocklist = PayamYarDatabase.getInstance(context).spamBlocklistDao().getAllOnce()
+            var parsed = LocalPersianSmsParser.parse(
                 id = entityId,
                 senderAddress = sender,
                 senderName = resolvedName,
                 body = body,
                 timestamp = timestamp
             ).copy(isOutgoing = false, isRead = false)
+            if (SpamBlocklistMatcher.shouldClassifyAsSpam(blocklist, sender, body)) {
+                parsed = parsed.copy(category = SmsCategory.SPAM.name, confidence = 1.0f)
+            }
 
             dao.upsert(parsed)
             recentKeys[key] = System.currentTimeMillis()
