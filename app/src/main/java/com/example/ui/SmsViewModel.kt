@@ -200,16 +200,27 @@ class SmsViewModel(
                 msg.categoryEnum == SmsCategory.OTP
         }
 
-        val inboxThreads = buildThreads(
-            messages = cleanInboxMessages,
-            metadata = threadMeta,
-            contacts = sys.contacts
-        )
-        val allThreadsMap = buildThreads(
+        val allThreads = buildThreads(
             messages = allMessages,
             metadata = threadMeta,
             contacts = sys.contacts
-        ).associateBy { it.senderAddress }
+        )
+        val allThreadsMap = allThreads.associateBy { it.senderAddress }
+        val inboxThreads = if (nav.isSearchActive && activeSearchQuery.isNotBlank()) {
+            buildThreads(
+                messages = cleanInboxMessages,
+                metadata = threadMeta,
+                contacts = sys.contacts
+            )
+        } else {
+            allThreads.filter { thread ->
+                val latest = thread.latestMessage
+                latest.isOutgoing ||
+                    latest.categoryEnum == SmsCategory.PERSONAL ||
+                    latest.categoryEnum == SmsCategory.ORDER ||
+                    latest.categoryEnum == SmsCategory.OTP
+            }
+        }
 
         val selectedDetail = nav.selectedSmsId?.let { id -> allMessages.firstOrNull { it.id == id } }
 

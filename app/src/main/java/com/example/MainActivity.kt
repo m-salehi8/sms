@@ -9,7 +9,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
-import com.example.ai.configureAppCheck
 import com.example.data.local.PayamYarDatabase
 import com.example.data.repository.SmsRepository
 import com.example.sms.SmsContentReader
@@ -26,7 +25,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        configureAppCheck(this, intent)
         SmsNotificationHelper.ensureChannels(this)
 
         enableEdgeToEdge(

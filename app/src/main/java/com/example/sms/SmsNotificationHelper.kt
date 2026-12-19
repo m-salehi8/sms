@@ -70,6 +70,7 @@ object SmsNotificationHelper {
             setSound(mellowSoundUri(context), audioAttrs)
             enableVibration(true)
             vibrationPattern = longArrayOf(0L, 65L)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
 
         val silentChannel = NotificationChannel(
@@ -80,6 +81,7 @@ object SmsNotificationHelper {
             description = "Silent delivery for coupons and promotional messages"
             setSound(null, null)
             enableVibration(false)
+            lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
         }
 
         manager.createNotificationChannel(mainChannel)
@@ -149,19 +151,40 @@ object SmsNotificationHelper {
             .setKey(sms.senderAddress)
             .build()
 
+        val lockscreenPrivate = category == SmsCategory.OTP ||
+            category == SmsCategory.BANKING ||
+            category == SmsCategory.PERSONAL
+        val publicPreview = if (lockscreenPrivate) {
+            when (category) {
+                SmsCategory.OTP -> "New verification code"
+                SmsCategory.BANKING -> "New bank alert"
+                else -> "New message"
+            }
+        } else {
+            sms.body
+        }
+
         val messagingStyle = NotificationCompat.MessagingStyle(senderPerson)
             .setConversationTitle(sms.senderName.ifBlank { sms.senderAddress })
             .addMessage(sms.body, sms.timestamp, senderPerson)
 
+        val accentColor = ContextCompat.getColor(context, R.color.notification_accent)
+
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(accentColor)
             .setContentTitle(title)
-            .setContentText(sms.body)
+            .setContentText(publicPreview)
             .setStyle(messagingStyle)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
             .setGroup(groupKey)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(
+                if (lockscreenPrivate) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
             .setPriority(
                 if (channelId == CHANNEL_MESSAGES) NotificationCompat.PRIORITY_HIGH
                 else NotificationCompat.PRIORITY_LOW
@@ -220,9 +243,10 @@ object SmsNotificationHelper {
         }
 
         val summary = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(accentColor)
             .setContentTitle(sms.senderName.ifBlank { sms.senderAddress })
-            .setContentText(sms.body)
+            .setContentText(publicPreview)
             .setStyle(
                 NotificationCompat.InboxStyle()
                     .setSummaryText(sms.senderName.ifBlank { sms.senderAddress })
@@ -233,6 +257,10 @@ object SmsNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(
+                if (lockscreenPrivate) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
 
         runCatching {
             val manager = NotificationManagerCompat.from(context)
