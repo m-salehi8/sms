@@ -83,7 +83,12 @@ object IncomingSmsProcessor {
             recentKeys[key] = System.currentTimeMillis()
 
             if (notifyUser) {
-                SmsNotificationHelper.showIncomingSmsNotification(context, parsed)
+                val threadDao = PayamYarDatabase.getInstance(context).threadDao()
+                val muted = threadDao.getBySender(sender)?.isMuted == true ||
+                    threadDao.getBySender(SmsAddressUtils.canonical(sender))?.isMuted == true
+                if (!muted) {
+                    SmsNotificationHelper.showIncomingSmsNotification(context, parsed)
+                }
             }
         }
     }

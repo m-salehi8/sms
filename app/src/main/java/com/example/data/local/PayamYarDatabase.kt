@@ -6,12 +6,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [ClassifiedSmsEntity::class],
-    version = 2,
+    entities = [ClassifiedSmsEntity::class, ConversationThreadEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class PayamYarDatabase : RoomDatabase() {
     abstract fun smsDao(): SmsDao
+
+    abstract fun threadDao(): ThreadDao
 
     companion object {
         @Volatile

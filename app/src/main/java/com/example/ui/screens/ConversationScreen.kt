@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -120,7 +121,10 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.util.DetectedMessageEntity
 import com.example.ui.util.MessageEntityType
+import com.example.sms.SimLine
+import com.example.sms.SmsAddressUtils
 import com.example.ui.util.PersianFormatters
+import android.telephony.SubscriptionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,6 +157,12 @@ fun FullScreenConversationView(
     onRetrySend: ((String) -> Unit)? = null,
     onTogglePin: (() -> Unit)? = null,
     onToggleMute: (() -> Unit)? = null,
+    availableSimLines: List<SimLine> = emptyList(),
+    selectedSubscriptionId: Int? = null,
+    onSelectSim: ((Int?) -> Unit)? = null,
+    onMarkUnread: (() -> Unit)? = null,
+    onAddToContacts: (() -> Unit)? = null,
+    showAddToContacts: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -372,6 +382,34 @@ fun FullScreenConversationView(
                                         }
                                     )
                                 }
+                                if (onMarkUnread != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Mark as unread", color = TextPrimary) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Rounded.MarkChatRead,
+                                                contentDescription = null,
+                                                tint = TextSecondary
+                                            )
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            onMarkUnread()
+                                        }
+                                    )
+                                }
+                                if (showAddToContacts && onAddToContacts != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Add to Contacts", color = TextPrimary) },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, tint = TextSecondary)
+                                        },
+                                        onClick = {
+                                            showMenu = false
+                                            onAddToContacts()
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Move sender to Spam", color = TextPrimary) },
                                     leadingIcon = {
@@ -533,6 +571,9 @@ fun FullScreenConversationView(
                 canSend = draftText.isNotBlank() && !isSending,
                 onSendClick = onSendClick,
                 onAttachClick = { showQuickAttach = !showQuickAttach },
+                availableSimLines = availableSimLines,
+                selectedSubscriptionId = selectedSubscriptionId,
+                onSelectSim = onSelectSim,
                 inputTestTag = "chat_message_input",
                 sendTestTag = "chat_send_button"
             )
@@ -981,7 +1022,10 @@ internal fun ChatComposerBar(
     inputTestTag: String,
     sendTestTag: String,
     modifier: Modifier = Modifier,
-    onAttachClick: (() -> Unit)? = null
+    onAttachClick: (() -> Unit)? = null,
+    availableSimLines: List<SimLine> = emptyList(),
+    selectedSubscriptionId: Int? = null,
+    onSelectSim: ((Int?) -> Unit)? = null
 ) {
     val display = LocalDisplaySettings.current
     val smsPartHint = smsPartSummaryEn(text)
@@ -1016,6 +1060,56 @@ internal fun ChatComposerBar(
                     color = TextMuted,
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
+            }
+            if (availableSimLines.size > 1 && onSelectSim != null) {
+                var simMenuExpanded by remember { mutableStateOf(false) }
+                val activeSubId = selectedSubscriptionId
+                    ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                val activeLabel = availableSimLines.firstOrNull { it.subscriptionId == activeSubId }?.displayLabel
+                    ?: if (display.isRtl) "سیم پیش‌فرض" else "Default SIM"
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    Box {
+                        val simInteraction = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = { simMenuExpanded = true },
+                            interactionSource = simInteraction,
+                            shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+                            color = PayamYarTokens.Colors.SurfaceElevated,
+                            border = BorderStroke(1.dp, PayamYarTokens.Colors.HairlineBorder),
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .pressScale(simInteraction)
+                                .testTag("composer_sim_selector")
+                        ) {
+                            Text(
+                                text = activeLabel,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = simMenuExpanded,
+                            onDismissRequest = { simMenuExpanded = false },
+                            containerColor = PayamYarTokens.Colors.SurfaceElevated
+                        ) {
+                            availableSimLines.forEach { line ->
+                                DropdownMenuItem(
+                                    text = { Text(line.displayLabel, color = TextPrimary) },
+                                    onClick = {
+                                        simMenuExpanded = false
+                                        onSelectSim(line.subscriptionId)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

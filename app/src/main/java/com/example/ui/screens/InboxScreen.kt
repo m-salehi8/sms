@@ -97,6 +97,7 @@ import com.example.ui.components.EmptyCategoryCard
 import com.example.ui.components.HairlineCard
 import com.example.ui.components.LtrMonoCodeText
 import com.example.ui.components.MotionTokens
+import com.example.ui.components.HighlightedSearchText
 import com.example.ui.components.QuickCopyButton
 import com.example.ui.components.SectionLabelHeader
 import com.example.ui.components.SkeletonConversationList
@@ -183,6 +184,7 @@ fun InboxScreen(
     onNewMessageClick: () -> Unit = {},
     onSearchClick: () -> Unit = {},
     onSelectAllVisible: (List<String>) -> Unit = {},
+    onSelectSearchCategory: (SmsCategory?) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
@@ -190,13 +192,48 @@ fun InboxScreen(
     val isRtl = display.isRtl
     val isSelectionMode = selectedSenders.isNotEmpty()
 
-    // 1) Active Search Results View
-    if (uiState.searchQuery.isNotBlank()) {
+    val showSearchResults = uiState.isSearchActive &&
+        (uiState.debouncedSearchQuery.isNotBlank() || uiState.searchCategoryFilter != null)
+
+    if (showSearchResults) {
         LazyColumn(
             modifier = modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item(key = "search_category_chips") {
+                LazyRow(
+                    contentPadding = PaddingValues(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "search_cat_all") {
+                        SearchCategoryChip(
+                            label = if (isRtl) "همه" else "All",
+                            selected = uiState.searchCategoryFilter == null,
+                            accent = PayamYarTokens.Colors.AccentBlue,
+                            onClick = { onSelectSearchCategory(null) }
+                        )
+                    }
+                    items(
+                        listOf(
+                            SmsCategory.PERSONAL to (if (isRtl) "شخصی" else "Personal"),
+                            SmsCategory.BANKING to (if (isRtl) "بانک" else "Bank"),
+                            SmsCategory.OTP to (if (isRtl) "OTP" else "OTP"),
+                            SmsCategory.DISCOUNT to (if (isRtl) "تخفیف" else "Promo"),
+                            SmsCategory.ORDER to (if (isRtl) "سفارش" else "Order"),
+                            SmsCategory.SPAM to (if (isRtl) "اسپم" else "Spam")
+                        ),
+                        key = { (cat, _) -> "search_cat_${cat.name}" }
+                    ) { (cat, label) ->
+                        SearchCategoryChip(
+                            label = label,
+                            selected = uiState.searchCategoryFilter == cat,
+                            accent = categoryAccentColor(cat),
+                            onClick = { onSelectSearchCategory(cat) }
+                        )
+                    }
+                }
+            }
             item(key = "search_count") {
                 SectionLabelHeader(
                     title = if (isRtl) {
@@ -225,7 +262,11 @@ fun InboxScreen(
                     key = { sms -> "search_msg_${sms.id}" }
                 ) { sms ->
                     HairlineCard {
-                        SearchMatchRow(sms = sms, onClick = { onOpenDetail(sms.id) })
+                        SearchMatchRow(
+                            sms = sms,
+                            highlightQuery = uiState.debouncedSearchQuery,
+                            onClick = { onOpenDetail(sms.id) }
+                        )
                     }
                 }
             }
@@ -1224,6 +1265,7 @@ fun SelectionActionBottomBar(
     onPin: () -> Unit,
     onMute: () -> Unit,
     onArchive: () -> Unit,
+    onMarkRead: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1276,6 +1318,13 @@ fun SelectionActionBottomBar(
                     tint = PayamYarTokens.Colors.AccentAmber,
                     onClick = onArchive,
                     testTagName = "selection_action_archive"
+                )
+                SelectionBarAction(
+                    icon = Icons.Rounded.DoneAll,
+                    label = if (isRtl) "خوانده‌شده" else "Read",
+                    tint = SelectionGreen,
+                    onClick = onMarkRead,
+                    testTagName = "selection_action_mark_read"
                 )
                 SelectionBarAction(
                     icon = Icons.Rounded.DeleteOutline,
@@ -1543,8 +1592,42 @@ private fun PermissionOnboardingCard(
 }
 
 @Composable
+private fun SearchCategoryChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val display = LocalDisplaySettings.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) accent.copy(alpha = 0.20f) else PayamYarTokens.Colors.SurfaceCard,
+        animationSpec = MotionTokens.microTween(display.reduceMotion),
+        label = "searchChipBg"
+    )
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(PayamYarTokens.Radii.Pill),
+        color = bgColor,
+        border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.55f) else PayamYarTokens.Colors.HairlineBorder),
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .pressScale(interactionSource)
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) TextPrimary else TextSecondary
+        )
+    }
+}
+
+@Composable
 private fun SearchMatchRow(
     sms: ClassifiedSmsEntity,
+    highlightQuery: String,
     onClick: () -> Unit
 ) {
     val display = LocalDisplaySettings.current
@@ -1613,12 +1696,10 @@ private fun SearchMatchRow(
                     color = TextMuted
                 )
             }
-            Text(
+            HighlightedSearchText(
                 text = sms.body,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                query = highlightQuery,
+                maxLines = 2
             )
         }
     }

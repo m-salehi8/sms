@@ -2,7 +2,10 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.data.local.ClassifiedSmsEntity
+import com.example.data.local.ConversationThreadEntity
 import com.example.data.local.SmsDao
+import com.example.data.local.ThreadDao
+import com.example.data.search.SmsSearchHelper
 import com.example.data.model.ClassificationSource
 import com.example.data.model.SmsCategory
 import com.example.data.parser.LocalPersianSmsParser
@@ -11,9 +14,12 @@ import com.example.sms.DeviceContact
 import com.example.sms.SmsAddressUtils
 import com.example.sms.SmsContentReader
 import com.example.sms.SmsNotificationHelper
+import com.example.sms.DualSimHelper
+import com.example.sms.SimLine
 import com.example.sms.SmsSender
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -24,15 +30,40 @@ data class SyncSummary(
     val newlyAdded: Int
 )
 
+data class ThreadMetadataSnapshot(
+    val pinnedSenders: Set<String> = emptySet(),
+    val archivedSenders: Set<String> = emptySet(),
+    val mutedSenders: Set<String> = emptySet(),
+    val markedUnreadSenders: Set<String> = emptySet(),
+    val draftsBySender: Map<String, String> = emptyMap(),
+    val preferredSimBySender: Map<String, Int> = emptyMap()
+)
+
 class SmsRepository(
     private val context: Context,
     private val smsDao: SmsDao,
+    private val threadDao: ThreadDao,
     private val smsContentReader: SmsContentReader,
     private val smsSender: SmsSender
 ) {
     private val syncMutex = Mutex()
 
     val allMessages: Flow<List<ClassifiedSmsEntity>> = smsDao.observeAll()
+
+    val threadMetadata: Flow<ThreadMetadataSnapshot> = threadDao.observeAll().map { rows ->
+        ThreadMetadataSnapshot(
+            pinnedSenders = rows.filter { it.isPinned }.map { it.senderAddress }.toSet(),
+            archivedSenders = rows.filter { it.isArchived }.map { it.senderAddress }.toSet(),
+            mutedSenders = rows.filter { it.isMuted }.map { it.senderAddress }.toSet(),
+            markedUnreadSenders = rows.filter { it.markedUnread }.map { it.senderAddress }.toSet(),
+            draftsBySender = rows.mapNotNull { row ->
+                row.draftText.takeIf { it.isNotBlank() }?.let { row.senderAddress to it }
+            }.toMap(),
+            preferredSimBySender = rows.mapNotNull { row ->
+                row.preferredSubscriptionId.takeIf { it >= 0 }?.let { row.senderAddress to it }
+            }.toMap()
+        )
+    }
 
     fun hasSmsPermission(): Boolean = smsContentReader.hasReadSmsPermission()
 
@@ -41,6 +72,8 @@ class SmsRepository(
     fun hasContactsPermission(): Boolean = smsContentReader.hasContactsPermission()
 
     fun isDefaultSmsApp(): Boolean = DefaultSmsRoleHelper.isDefaultSmsApp(context)
+
+    fun getAvailableSimLines(): List<SimLine> = DualSimHelper.listActiveSimLines(context)
 
     suspend fun loadContacts(): List<DeviceContact> = smsContentReader.readDeviceContacts()
 
@@ -107,6 +140,7 @@ class SmsRepository(
             if (newItems.isNotEmpty()) {
                 smsDao.insertAllIgnore(newItems)
             }
+            refreshContactDisplayNames()
             SyncSummary(totalRead = rawList.size, newlyAdded = newItems.size)
         }
     }
@@ -114,7 +148,8 @@ class SmsRepository(
     suspend fun sendSms(
         recipientAddress: String,
         recipientName: String,
-        body: String
+        body: String,
+        subscriptionId: Int? = null
     ): ClassifiedSmsEntity = withContext(Dispatchers.IO) {
         val resolvedName = recipientName.ifBlank {
             smsContentReader.resolveContactName(recipientAddress) ?: recipientAddress
@@ -122,9 +157,11 @@ class SmsRepository(
         val sentEntity = smsSender.sendSms(
             recipientAddress = recipientAddress,
             recipientName = resolvedName,
-            body = body
+            body = body,
+            subscriptionId = subscriptionId
         )
         smsDao.upsert(sentEntity)
+        clearDraft(recipientAddress)
         sentEntity
     }
 
@@ -133,8 +170,26 @@ class SmsRepository(
         smsDao.getDistinctSenders()
             .filter { SmsAddressUtils.matches(it, senderAddress) && it != senderAddress }
             .forEach { smsDao.markThreadAsRead(it) }
+        ensureThread(senderAddress)
+        threadDao.setMarkedUnread(senderAddress, marked = false)
         smsContentReader.markThreadReadInSystem(senderAddress)
         SmsNotificationHelper.cancelThreadNotifications(context, senderAddress)
+    }
+
+    suspend fun markThreadsRead(senderAddresses: Collection<String>) = withContext(Dispatchers.IO) {
+        senderAddresses.forEach { markThreadRead(it) }
+    }
+
+    suspend fun markThreadUnread(senderAddress: String) = withContext(Dispatchers.IO) {
+        val latest = smsDao.getLatestIncomingForSender(senderAddress)
+            ?: smsDao.getDistinctSenders()
+                .firstOrNull { SmsAddressUtils.matches(it, senderAddress) }
+                ?.let { smsDao.getLatestIncomingForSender(it) }
+        if (latest != null) {
+            smsDao.setRead(latest.id, isRead = false)
+        }
+        ensureThread(senderAddress)
+        threadDao.setMarkedUnread(senderAddress, marked = true)
     }
 
     suspend fun markAllRead(): Int = withContext(Dispatchers.IO) {
@@ -194,4 +249,112 @@ class SmsRepository(
         smsDao.updateSenderCategoryManual(senderAddress, category.name)
 
     suspend fun deleteMessage(id: Long) = smsDao.deleteById(id)
+
+    suspend fun deleteThread(senderAddress: String): List<ClassifiedSmsEntity> = withContext(Dispatchers.IO) {
+        val snapshot = smsDao.getAllOnce().filter {
+            SmsAddressUtils.matches(it.senderAddress, senderAddress)
+        }
+        snapshot.forEach { smsDao.deleteById(it.id) }
+        threadDao.deleteBySender(senderAddress)
+        snapshot
+    }
+
+    suspend fun restoreMessages(messages: List<ClassifiedSmsEntity>) = withContext(Dispatchers.IO) {
+        if (messages.isNotEmpty()) {
+            smsDao.upsertAll(messages)
+        }
+    }
+
+    suspend fun refreshContactDisplayNames(): Int = withContext(Dispatchers.IO) {
+        if (!hasContactsPermission()) return@withContext 0
+        var updated = 0
+        smsDao.getDistinctSenders().forEach { address ->
+            val resolved = smsContentReader.resolveContactName(address) ?: return@forEach
+            if (resolved != address) {
+                smsDao.updateSenderNameForAddress(address, resolved)
+                updated++
+            }
+        }
+        updated
+    }
+
+    suspend fun isThreadMuted(senderAddress: String): Boolean = withContext(Dispatchers.IO) {
+        if (threadDao.getBySender(senderAddress)?.isMuted == true) return@withContext true
+        val canonical = SmsAddressUtils.canonical(senderAddress)
+        if (canonical.isNotBlank() && canonical != senderAddress) {
+            return@withContext threadDao.getBySender(canonical)?.isMuted == true
+        }
+        false
+    }
+
+    suspend fun ensureThread(senderAddress: String): ConversationThreadEntity = withContext(Dispatchers.IO) {
+        val existing = threadDao.getBySender(senderAddress)
+        if (existing != null) return@withContext existing
+        val created = ConversationThreadEntity(senderAddress = senderAddress)
+        threadDao.insertIgnore(created)
+        created
+    }
+
+    suspend fun migrateLegacyThreadPrefs(
+        pinned: Set<String>,
+        archived: Set<String>,
+        muted: Set<String>
+    ) = withContext(Dispatchers.IO) {
+        val all = (pinned + archived + muted).filter { it.isNotBlank() }
+        all.forEach { sender ->
+            val existing = threadDao.getBySender(sender)
+                ?: ConversationThreadEntity(senderAddress = sender)
+            threadDao.upsert(
+                existing.copy(
+                    isPinned = existing.isPinned || sender in pinned,
+                    isArchived = existing.isArchived || sender in archived,
+                    isMuted = existing.isMuted || sender in muted
+                )
+            )
+        }
+    }
+
+    suspend fun setThreadPinned(senderAddress: String, pinned: Boolean) = withContext(Dispatchers.IO) {
+        ensureThread(senderAddress)
+        threadDao.setPinned(senderAddress, pinned)
+    }
+
+    suspend fun setThreadArchived(senderAddress: String, archived: Boolean) = withContext(Dispatchers.IO) {
+        ensureThread(senderAddress)
+        threadDao.setArchived(senderAddress, archived)
+    }
+
+    suspend fun setThreadMuted(senderAddress: String, muted: Boolean) = withContext(Dispatchers.IO) {
+        ensureThread(senderAddress)
+        threadDao.setMuted(senderAddress, muted)
+    }
+
+    suspend fun saveDraft(senderAddress: String, draft: String) = withContext(Dispatchers.IO) {
+        ensureThread(senderAddress)
+        threadDao.setDraft(senderAddress, draft)
+    }
+
+    suspend fun clearDraft(senderAddress: String) = withContext(Dispatchers.IO) {
+        threadDao.setDraft(senderAddress, "")
+    }
+
+    suspend fun loadDraft(senderAddress: String): String = withContext(Dispatchers.IO) {
+        threadDao.getBySender(senderAddress)?.draftText.orEmpty()
+    }
+
+    suspend fun setPreferredSubscription(senderAddress: String, subscriptionId: Int) = withContext(Dispatchers.IO) {
+        ensureThread(senderAddress)
+        threadDao.setPreferredSubscription(senderAddress, subscriptionId)
+    }
+
+    fun filterMessagesForSearch(
+        messages: List<ClassifiedSmsEntity>,
+        query: String,
+        category: SmsCategory?
+    ): List<ClassifiedSmsEntity> {
+        val normalized = SmsSearchHelper.normalizeQuery(query)
+        val byCategory = SmsSearchHelper.filterByCategory(messages, category)
+        if (normalized.isEmpty()) return byCategory
+        return byCategory.filter { SmsSearchHelper.matchesMessage(it, normalized) }
+    }
 }

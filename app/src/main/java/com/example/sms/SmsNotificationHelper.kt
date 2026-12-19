@@ -18,6 +18,7 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
@@ -40,6 +41,9 @@ object SmsNotificationHelper {
     const val EXTRA_COPY_CODE = "extra_copy_code"
     const val EXTRA_MARK_READ_SENDER = "extra_mark_read_sender"
     const val ACTION_MARK_AS_READ = "com.example.sms.MARK_AS_READ"
+    const val ACTION_DIRECT_REPLY = "com.example.sms.DIRECT_REPLY"
+    const val EXTRA_REPLY_SENDER = "extra_reply_sender"
+    const val KEY_REPLY_TEXT = "key_reply_text"
 
     private fun mellowSoundUri(context: Context): Uri {
         return Uri.parse("android.resource://${context.packageName}/${R.raw.mellow_chime}")
@@ -168,6 +172,26 @@ object SmsNotificationHelper {
             builder.setVibrate(longArrayOf(0L, 65L))
         }
 
+        val replyIntent = Intent(context, NotificationReplyReceiver::class.java).apply {
+            action = ACTION_DIRECT_REPLY
+            putExtra(EXTRA_REPLY_SENDER, sms.senderAddress)
+        }
+        val replyPendingIntent = PendingIntent.getBroadcast(
+            context,
+            threadNotificationId(sms.senderAddress) xor 0x41,
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
+            .setLabel("Reply")
+            .build()
+        builder.addAction(
+            NotificationCompat.Action.Builder(0, "Reply", replyPendingIntent)
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(true)
+                .build()
+        )
+
         val markReadIntent = Intent(context, MarkAsReadActionReceiver::class.java).apply {
             action = ACTION_MARK_AS_READ
             putExtra(EXTRA_MARK_READ_SENDER, sms.senderAddress)
@@ -252,8 +276,9 @@ class MarkAsReadActionReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val dao = PayamYarDatabase.getInstance(appContext).smsDao()
-                dao.markThreadAsRead(sender)
+                val db = PayamYarDatabase.getInstance(appContext)
+                db.smsDao().markThreadAsRead(sender)
+                db.threadDao().setMarkedUnread(sender, marked = false)
                 SmsContentReader(appContext).markThreadReadInSystem(sender)
                 SmsNotificationHelper.cancelThreadNotifications(appContext, sender)
             } finally {

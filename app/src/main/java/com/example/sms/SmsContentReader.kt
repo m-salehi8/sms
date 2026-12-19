@@ -3,6 +3,7 @@ package com.example.sms
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
@@ -203,6 +204,13 @@ class SmsContentReader(private val context: Context) {
                 "${Telephony.Sms.READ} = 0",
                 null
             )
+        }
+    }
+
+    fun createAddContactIntent(phoneNumber: String): Intent {
+        return Intent(Intent.ACTION_INSERT).apply {
+            type = ContactsContract.Contacts.CONTENT_TYPE
+            putExtra(ContactsContract.Intents.Insert.PHONE, phoneNumber)
         }
     }
 
