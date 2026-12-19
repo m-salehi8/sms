@@ -94,6 +94,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".sms.NotificationReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.sms.DIRECT_REPLY" />
+            </intent-filter>
+        </receiver>
+
         <!-- Outgoing SMS send/delivery status -->
         <receiver
             android:name=".sms.SmsStatusReceiver"

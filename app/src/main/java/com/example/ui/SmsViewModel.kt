@@ -8,10 +8,14 @@ import com.example.data.local.ClassifiedSmsEntity
 import com.example.data.model.SmsCategory
 import com.example.data.model.TransactionType
 import com.example.data.repository.SmsRepository
+import com.example.data.repository.ThreadMetadataSnapshot
 import com.example.sms.DeviceContact
+import com.example.sms.SimLine
+import com.example.sms.SmsAddressUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +71,12 @@ data class PayamYarUiState(
     val otpOrderSegment: OtpOrderSegment = OtpOrderSegment.OTP,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",
+    val debouncedSearchQuery: String = "",
+    val searchCategoryFilter: SmsCategory? = null,
+    val searchResults: List<ClassifiedSmsEntity> = emptyList(),
+    val threadMetadata: ThreadMetadataSnapshot = ThreadMetadataSnapshot(),
+    val availableSimLines: List<SimLine> = emptyList(),
+    val selectedThreadSubscriptionId: Int? = null,
     val selectedBankFilter: String? = null,
     val showUsedCoupons: Boolean = false,
     val hasSmsPermission: Boolean = false,
@@ -93,6 +103,8 @@ private data class NavAndFilterState(
     val otpOrderSegment: OtpOrderSegment = OtpOrderSegment.OTP,
     val isSearchActive: Boolean = false,
     val searchQuery: String = "",
+    val debouncedSearchQuery: String = "",
+    val searchCategoryFilter: SmsCategory? = null,
     val selectedBankFilter: String? = null,
     val showUsedCoupons: Boolean = false,
     val selectedSmsId: Long? = null,
@@ -114,7 +126,8 @@ private data class SystemStatusState(
     val isSyncing: Boolean = false,
     val isSending: Boolean = false,
     val statusToast: String? = null,
-    val contacts: List<DeviceContact> = emptyList()
+    val contacts: List<DeviceContact> = emptyList(),
+    val availableSimLines: List<SimLine> = emptyList()
 )
 
 class SmsViewModel(
@@ -122,6 +135,8 @@ class SmsViewModel(
 ) : ViewModel() {
 
     private var syncJob: Job? = null
+    private var searchDebounceJob: Job? = null
+    private var draftSaveJob: Job? = null
     private val navState = MutableStateFlow(NavAndFilterState())
     private val systemState = MutableStateFlow(
         SystemStatusState(
@@ -134,23 +149,24 @@ class SmsViewModel(
 
     val uiState: StateFlow<PayamYarUiState> = combine(
         repository.allMessages,
+        repository.threadMetadata,
         navState,
         systemState
-    ) { allMessages, nav, sys ->
-        val query = nav.searchQuery.trim()
-        val filteredMessages = if (query.isBlank()) {
+    ) { allMessages, threadMeta, nav, sys ->
+        val activeSearchQuery = if (nav.isSearchActive) nav.debouncedSearchQuery else ""
+        val filteredMessages = if (activeSearchQuery.isBlank() && nav.searchCategoryFilter == null) {
             allMessages
         } else {
-            allMessages.filter { msg ->
-                msg.body.contains(query, ignoreCase = true) ||
-                    msg.senderName.contains(query, ignoreCase = true) ||
-                    msg.senderAddress.contains(query, ignoreCase = true) ||
-                    msg.promoCode?.contains(query, ignoreCase = true) == true ||
-                    msg.brandName?.contains(query, ignoreCase = true) == true ||
-                    msg.bankName?.contains(query, ignoreCase = true) == true ||
-                    msg.otpCode?.contains(query, ignoreCase = true) == true ||
-                    msg.trackingCode?.contains(query, ignoreCase = true) == true
-            }
+            repository.filterMessagesForSearch(
+                messages = allMessages,
+                query = activeSearchQuery,
+                category = nav.searchCategoryFilter
+            )
+        }
+        val searchOnlyResults = if (nav.isSearchActive && activeSearchQuery.isNotBlank()) {
+            filteredMessages.sortedByDescending { it.timestamp }
+        } else {
+            emptyList()
         }
 
         val discounts = filteredMessages
@@ -184,8 +200,16 @@ class SmsViewModel(
                 msg.categoryEnum == SmsCategory.OTP
         }
 
-        val inboxThreads = buildThreads(cleanInboxMessages)
-        val allThreadsMap = buildThreads(allMessages).associateBy { it.senderAddress }
+        val inboxThreads = buildThreads(
+            messages = cleanInboxMessages,
+            metadata = threadMeta,
+            contacts = sys.contacts
+        )
+        val allThreadsMap = buildThreads(
+            messages = allMessages,
+            metadata = threadMeta,
+            contacts = sys.contacts
+        ).associateBy { it.senderAddress }
 
         val selectedDetail = nav.selectedSmsId?.let { id -> allMessages.firstOrNull { it.id == id } }
 
@@ -195,8 +219,17 @@ class SmsViewModel(
 
         val totalUnread = allMessages.count { !it.isRead && !it.isOutgoing }
 
+        val preferredSubId = nav.selectedThreadSender?.let { sender ->
+            threadMeta.preferredSimBySender[sender]
+                ?: threadMeta.preferredSimBySender[SmsAddressUtils.canonical(sender)]
+        }
+
         PayamYarUiState(
-            allMessages = filteredMessages,
+            allMessages = if (nav.isSearchActive && activeSearchQuery.isNotBlank()) {
+                searchOnlyResults
+            } else {
+                filteredMessages
+            },
             inboxThreads = inboxThreads,
             allThreadsBySender = allThreadsMap,
             latestFreshOtp = latestOtp,
@@ -216,6 +249,12 @@ class SmsViewModel(
             otpOrderSegment = nav.otpOrderSegment,
             isSearchActive = nav.isSearchActive,
             searchQuery = nav.searchQuery,
+            debouncedSearchQuery = nav.debouncedSearchQuery,
+            searchCategoryFilter = nav.searchCategoryFilter,
+            searchResults = searchOnlyResults,
+            threadMetadata = threadMeta,
+            availableSimLines = sys.availableSimLines,
+            selectedThreadSubscriptionId = preferredSubId,
             selectedBankFilter = nav.selectedBankFilter,
             showUsedCoupons = nav.showUsedCoupons,
             hasSmsPermission = sys.hasSmsPermission,
@@ -248,6 +287,7 @@ class SmsViewModel(
     )
 
     init {
+        refreshSimLines()
         if (repository.hasSmsPermission()) {
             syncInbox()
         }
@@ -256,23 +296,50 @@ class SmsViewModel(
         }
     }
 
-    private fun buildThreads(messages: List<ClassifiedSmsEntity>): List<ConversationThread> {
+    private fun resolveDisplayName(
+        address: String,
+        messages: List<ClassifiedSmsEntity>,
+        contacts: List<DeviceContact>
+    ): String {
+        val fromMessage = messages.firstOrNull { it.senderName.isNotBlank() && it.senderName != address }?.senderName
+        if (fromMessage != null && !SmsAddressUtils.looksLikePhoneNumber(fromMessage)) return fromMessage
+        val normalized = address.replace(Regex("[\\s\\-()]"), "")
+        val fromContacts = contacts.firstOrNull { contact ->
+            val key = contact.phoneNumber.replace(Regex("[\\s\\-()]"), "")
+            key == normalized || key.endsWith(normalized.takeLast(10)) || normalized.endsWith(key.takeLast(10))
+        }?.name
+        return fromContacts ?: fromMessage ?: messages.first().senderName.ifBlank { address }
+    }
+
+    private fun buildThreads(
+        messages: List<ClassifiedSmsEntity>,
+        metadata: ThreadMetadataSnapshot,
+        contacts: List<DeviceContact>
+    ): List<ConversationThread> {
         return messages
             .groupBy { it.senderAddress.ifBlank { it.senderName } }
             .map { (addr, msgs) ->
                 val sortedDesc = msgs.sortedByDescending { it.timestamp }
-                val bestName = sortedDesc.firstOrNull { it.senderName.isNotBlank() && it.senderName != addr }?.senderName
-                    ?: sortedDesc.first().senderName.ifBlank { addr }
+                val bestName = resolveDisplayName(addr, sortedDesc, contacts)
+                val rawUnread = sortedDesc.count { !it.isRead && !it.isOutgoing }
+                val forceUnread = addr in metadata.markedUnreadSenders ||
+                    SmsAddressUtils.canonical(addr) in metadata.markedUnreadSenders
+                val unreadCount = if (forceUnread && rawUnread == 0) 1 else rawUnread
                 ConversationThread(
                     senderAddress = addr,
                     senderName = bestName,
                     latestMessage = sortedDesc.first(),
                     messageCount = sortedDesc.size,
-                    unreadCount = sortedDesc.count { !it.isRead && !it.isOutgoing },
+                    unreadCount = unreadCount,
                     messages = sortedDesc.reversed()
                 )
             }
-            .sortedByDescending { it.latestMessage.timestamp }
+            .sortedWith(
+                compareByDescending<ConversationThread> { thread ->
+                    thread.senderAddress in metadata.pinnedSenders ||
+                        thread.latestMessage.isPinned
+                }.thenByDescending { it.latestMessage.timestamp }
+            )
     }
 
     private fun normalizeToToman(amount: Long, currencyLabel: String?): Long {
@@ -285,6 +352,7 @@ class SmsViewModel(
         val sendGranted = repository.hasSendSmsPermission()
         val contactsGranted = repository.hasContactsPermission()
         val isDefault = repository.isDefaultSmsApp()
+        refreshSimLines()
         systemState.value = systemState.value.copy(
             hasSmsPermission = smsGranted,
             hasSendSmsPermission = sendGranted,
@@ -299,6 +367,12 @@ class SmsViewModel(
         }
     }
 
+    fun refreshSimLines() {
+        systemState.value = systemState.value.copy(
+            availableSimLines = repository.getAvailableSimLines()
+        )
+    }
+
     fun onPermissionsResult() {
         refreshSystemStatus()
     }
@@ -307,6 +381,7 @@ class SmsViewModel(
         viewModelScope.launch {
             val loaded = repository.loadContacts()
             systemState.value = systemState.value.copy(contacts = loaded)
+            repository.refreshContactDisplayNames()
         }
     }
 
@@ -359,7 +434,13 @@ class SmsViewModel(
         viewModelScope.launch {
             systemState.value = systemState.value.copy(isSending = true)
             try {
-                repository.sendSms(recipientAddress, recipientName, trimmed)
+                val subId = uiState.value.selectedThreadSubscriptionId
+                repository.sendSms(
+                    recipientAddress = recipientAddress,
+                    recipientName = recipientName,
+                    body = trimmed,
+                    subscriptionId = subId
+                )
                 navState.value = navState.value.copy(selectedThreadDraftText = "")
             } catch (e: SecurityException) {
                 Log.e(TAG, "Missing SEND_SMS permission", e)
@@ -478,12 +559,15 @@ class SmsViewModel(
     }
 
     fun selectTab(tab: AppTab) {
+        searchDebounceJob?.cancel()
         navState.value = navState.value.copy(
             selectedTab = tab,
             selectedThreadSender = null,
             showNewMessageScreen = false,
             isSearchActive = false,
-            searchQuery = ""
+            searchQuery = "",
+            debouncedSearchQuery = "",
+            searchCategoryFilter = null
         )
     }
 
@@ -492,14 +576,26 @@ class SmsViewModel(
     }
 
     fun toggleSearch(active: Boolean) {
+        searchDebounceJob?.cancel()
         navState.value = navState.value.copy(
             isSearchActive = active,
-            searchQuery = if (active) navState.value.searchQuery else ""
+            searchQuery = if (active) navState.value.searchQuery else "",
+            debouncedSearchQuery = if (active) navState.value.debouncedSearchQuery else "",
+            searchCategoryFilter = if (active) navState.value.searchCategoryFilter else null
         )
     }
 
     fun updateSearchQuery(query: String) {
         navState.value = navState.value.copy(searchQuery = query)
+        searchDebounceJob?.cancel()
+        searchDebounceJob = viewModelScope.launch {
+            delay(300)
+            navState.value = navState.value.copy(debouncedSearchQuery = query.trim())
+        }
+    }
+
+    fun setSearchCategoryFilter(category: SmsCategory?) {
+        navState.value = navState.value.copy(searchCategoryFilter = category)
     }
 
     fun selectBankFilter(bank: String?) {
@@ -519,16 +615,26 @@ class SmsViewModel(
     }
 
     fun openThread(senderAddress: String) {
-        navState.value = navState.value.copy(
-            selectedThreadSender = senderAddress,
-            showNewMessageScreen = false
-        )
         viewModelScope.launch {
+            val draft = repository.loadDraft(senderAddress)
+            navState.value = navState.value.copy(
+                selectedThreadSender = senderAddress,
+                showNewMessageScreen = false,
+                selectedThreadDraftText = draft
+            )
             repository.markThreadRead(senderAddress)
         }
     }
 
     fun closeThread() {
+        val sender = navState.value.selectedThreadSender
+        val draft = navState.value.selectedThreadDraftText
+        draftSaveJob?.cancel()
+        if (!sender.isNullOrBlank()) {
+            viewModelScope.launch {
+                repository.saveDraft(sender, draft)
+            }
+        }
         navState.value = navState.value.copy(
             selectedThreadSender = null,
             selectedThreadDraftText = ""
@@ -537,6 +643,89 @@ class SmsViewModel(
 
     fun updateThreadDraft(text: String) {
         navState.value = navState.value.copy(selectedThreadDraftText = text)
+        val sender = navState.value.selectedThreadSender ?: return
+        draftSaveJob?.cancel()
+        draftSaveJob = viewModelScope.launch {
+            delay(400)
+            repository.saveDraft(sender, text)
+        }
+    }
+
+    fun setThreadSubscriptionId(senderAddress: String, subscriptionId: Int?) {
+        viewModelScope.launch {
+            val resolved = subscriptionId ?: android.telephony.SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            repository.setPreferredSubscription(senderAddress, resolved)
+        }
+    }
+
+    fun migrateLegacyUiPrefs(pinned: Set<String>, archived: Set<String>, muted: Set<String>) {
+        viewModelScope.launch {
+            repository.migrateLegacyThreadPrefs(pinned, archived, muted)
+        }
+    }
+
+    fun togglePinSender(senderAddress: String) {
+        viewModelScope.launch {
+            val currentlyPinned = senderAddress in uiState.value.threadMetadata.pinnedSenders
+            repository.setThreadPinned(senderAddress, pinned = !currentlyPinned)
+        }
+    }
+
+    fun toggleArchiveSender(senderAddress: String) {
+        viewModelScope.launch {
+            val archived = uiState.value.threadMetadata.archivedSenders
+            repository.setThreadArchived(senderAddress, archived = senderAddress !in archived)
+        }
+    }
+
+    fun toggleMuteSender(senderAddress: String) {
+        viewModelScope.launch {
+            val muted = uiState.value.threadMetadata.mutedSenders
+            repository.setThreadMuted(senderAddress, muted = senderAddress !in muted)
+        }
+    }
+
+    fun markThreadUnread(senderAddress: String) {
+        viewModelScope.launch {
+            repository.markThreadUnread(senderAddress)
+        }
+    }
+
+    fun markSelectedThreadsRead(senderAddresses: Collection<String>) {
+        viewModelScope.launch {
+            repository.markThreadsRead(senderAddresses)
+            systemState.value = systemState.value.copy(
+                statusToast = "Marked selected conversations as read"
+            )
+        }
+    }
+
+    suspend fun deleteThreadSnapshot(senderAddress: String): List<ClassifiedSmsEntity> {
+        return repository.deleteThread(senderAddress)
+    }
+
+    fun restoreDeletedThread(messages: List<ClassifiedSmsEntity>) {
+        viewModelScope.launch {
+            repository.restoreMessages(messages)
+        }
+    }
+
+    fun bulkSetThreadPinned(senderAddresses: Collection<String>, pinned: Boolean) {
+        viewModelScope.launch {
+            senderAddresses.forEach { repository.setThreadPinned(it, pinned) }
+        }
+    }
+
+    fun bulkSetThreadArchived(senderAddresses: Collection<String>, archived: Boolean) {
+        viewModelScope.launch {
+            senderAddresses.forEach { repository.setThreadArchived(it, archived) }
+        }
+    }
+
+    fun bulkSetThreadMuted(senderAddresses: Collection<String>, muted: Boolean) {
+        viewModelScope.launch {
+            senderAddresses.forEach { repository.setThreadMuted(it, muted) }
+        }
     }
 
     fun openNewMessageScreen() {

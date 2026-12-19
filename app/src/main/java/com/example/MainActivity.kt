@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         val repository = SmsRepository(
             context = applicationContext,
             smsDao = database.smsDao(),
+            threadDao = database.threadDao(),
             smsContentReader = smsReader,
             smsSender = smsSender
         )

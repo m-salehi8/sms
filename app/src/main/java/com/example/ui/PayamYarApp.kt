@@ -108,6 +108,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.SmsCategory
 import com.example.sms.DefaultSmsRoleHelper
+import com.example.sms.SmsAddressUtils
+import com.example.sms.SmsContentReader
 import com.example.ui.components.MotionTokens
 import com.example.ui.components.SettingsBottomSheet
 import com.example.ui.components.SmsDetailBottomSheet
@@ -137,6 +139,8 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.util.PersianFormatters
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import kotlinx.coroutines.launch
 
 private const val UI_PREFS_NAME = "payamyar_ui_prefs"
@@ -173,15 +177,6 @@ fun PayamYarApp(viewModel: SmsViewModel) {
             )
         )
     }
-    var pinnedSenders by remember {
-        mutableStateOf(uiPrefs.getStringSet(KEY_PINNED_SENDERS, emptySet())?.toSet() ?: emptySet())
-    }
-    var archivedSenders by remember {
-        mutableStateOf(uiPrefs.getStringSet(KEY_ARCHIVED_SENDERS, emptySet())?.toSet() ?: emptySet())
-    }
-    var mutedSenders by remember {
-        mutableStateOf(uiPrefs.getStringSet(KEY_MUTED_SENDERS, emptySet())?.toSet() ?: emptySet())
-    }
     var selectedSenders by remember { mutableStateOf<Set<String>>(emptySet()) }
     var activeSmartFilter by remember { mutableStateOf(InboxSmartFilter.ALL) }
     var lastFailedDraftBySender by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -196,15 +191,24 @@ fun PayamYarApp(viewModel: SmsViewModel) {
             .apply()
     }
 
-    val saveSenderSets: (Set<String>, Set<String>, Set<String>) -> Unit = { pinned, archived, muted ->
-        pinnedSenders = pinned
-        archivedSenders = archived
-        mutedSenders = muted
-        uiPrefs.edit()
-            .putStringSet(KEY_PINNED_SENDERS, pinned)
-            .putStringSet(KEY_ARCHIVED_SENDERS, archived)
-            .putStringSet(KEY_MUTED_SENDERS, muted)
-            .apply()
+    val legacyPinned = remember(uiPrefs) {
+        uiPrefs.getStringSet(KEY_PINNED_SENDERS, emptySet())?.toSet() ?: emptySet()
+    }
+    val legacyArchived = remember(uiPrefs) {
+        uiPrefs.getStringSet(KEY_ARCHIVED_SENDERS, emptySet())?.toSet() ?: emptySet()
+    }
+    val legacyMuted = remember(uiPrefs) {
+        uiPrefs.getStringSet(KEY_MUTED_SENDERS, emptySet())?.toSet() ?: emptySet()
+    }
+    LaunchedEffect(legacyPinned, legacyArchived, legacyMuted) {
+        if (legacyPinned.isNotEmpty() || legacyArchived.isNotEmpty() || legacyMuted.isNotEmpty()) {
+            viewModel.migrateLegacyUiPrefs(legacyPinned, legacyArchived, legacyMuted)
+            uiPrefs.edit()
+                .remove(KEY_PINNED_SENDERS)
+                .remove(KEY_ARCHIVED_SENDERS)
+                .remove(KEY_MUTED_SENDERS)
+                .apply()
+        }
     }
 
     PayamYarTheme(displaySettings = displaySettings) {
@@ -212,13 +216,9 @@ fun PayamYarApp(viewModel: SmsViewModel) {
             viewModel = viewModel,
             displaySettings = displaySettings,
             onUpdateDisplaySettings = updateDisplaySettings,
-            pinnedSenders = pinnedSenders,
-            archivedSenders = archivedSenders,
-            mutedSenders = mutedSenders,
             selectedSenders = selectedSenders,
             activeSmartFilter = activeSmartFilter,
             lastFailedDraftBySender = lastFailedDraftBySender,
-            onUpdateSenderSets = saveSenderSets,
             onUpdateSelectedSenders = { selectedSenders = it },
             onSelectSmartFilter = { activeSmartFilter = it },
             onUpdateFailedDraft = { sender, body ->
@@ -238,18 +238,17 @@ private fun PayamYarAppContent(
     viewModel: SmsViewModel,
     displaySettings: DisplaySettings,
     onUpdateDisplaySettings: (DisplaySettings) -> Unit,
-    pinnedSenders: Set<String>,
-    archivedSenders: Set<String>,
-    mutedSenders: Set<String>,
     selectedSenders: Set<String>,
     activeSmartFilter: InboxSmartFilter,
     lastFailedDraftBySender: Map<String, String>,
-    onUpdateSenderSets: (Set<String>, Set<String>, Set<String>) -> Unit,
     onUpdateSelectedSenders: (Set<String>) -> Unit,
     onSelectSmartFilter: (InboxSmartFilter) -> Unit,
     onUpdateFailedDraft: (String, String?) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val pinnedSenders = uiState.threadMetadata.pinnedSenders
+    val archivedSenders = uiState.threadMetadata.archivedSenders
+    val mutedSenders = uiState.threadMetadata.mutedSenders
     val effectiveDisplay = LocalDisplaySettings.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -264,6 +263,22 @@ private fun PayamYarAppContent(
             scope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 snackbarHostState.showSnackbar(message)
+            }
+        }
+    }
+
+    val showUndoSnackbar: (String, () -> Unit) -> Unit = remember {
+        { message, undo ->
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = message,
+                    actionLabel = if (isRtl) "بازگردانی" else "Undo",
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    undo()
+                }
             }
         }
     }
@@ -351,10 +366,10 @@ private fun PayamYarAppContent(
     }
 
     val togglePinSingle: (String) -> Unit = { sender ->
-        val nextPinned = if (sender in pinnedSenders) pinnedSenders - sender else pinnedSenders + sender
-        onUpdateSenderSets(nextPinned, archivedSenders, mutedSenders)
+        val willPin = sender !in pinnedSenders
+        viewModel.togglePinSender(sender)
         showToast(
-            if (sender in nextPinned) {
+            if (willPin) {
                 if (isRtl) "گفتگو سنجاق شد" else "Conversation pinned"
             } else {
                 if (isRtl) "سنجاق برداشته شد" else "Conversation unpinned"
@@ -363,22 +378,24 @@ private fun PayamYarAppContent(
     }
 
     val toggleArchiveSingle: (String) -> Unit = { sender ->
-        val nextArchived = if (sender in archivedSenders) archivedSenders - sender else archivedSenders + sender
-        onUpdateSenderSets(pinnedSenders, nextArchived, mutedSenders)
-        showToast(
-            if (sender in nextArchived) {
+        val willArchive = sender !in archivedSenders
+        viewModel.toggleArchiveSender(sender)
+        showUndoSnackbar(
+            if (willArchive) {
                 if (isRtl) "بایگانی شد" else "Conversation archived"
             } else {
                 if (isRtl) "از بایگانی خارج شد" else "Moved back to Inbox"
             }
-        )
+        ) {
+            viewModel.toggleArchiveSender(sender)
+        }
     }
 
     val toggleMuteSingle: (String) -> Unit = { sender ->
-        val nextMuted = if (sender in mutedSenders) mutedSenders - sender else mutedSenders + sender
-        onUpdateSenderSets(pinnedSenders, archivedSenders, nextMuted)
+        val willMute = sender !in mutedSenders
+        viewModel.toggleMuteSender(sender)
         showToast(
-            if (sender in nextMuted) {
+            if (willMute) {
                 if (isRtl) "اعلان‌ها بی‌صدا شد" else "Conversation muted"
             } else {
                 if (isRtl) "اعلان‌ها فعال شد" else "Conversation unmuted"
@@ -387,13 +404,12 @@ private fun PayamYarAppContent(
     }
 
     val deleteThreadMessages: (ConversationThread) -> Unit = { thread ->
-        thread.messages.forEach { msg -> viewModel.deleteMessage(msg.id) }
-        onUpdateSenderSets(
-            pinnedSenders - thread.senderAddress,
-            archivedSenders - thread.senderAddress,
-            mutedSenders - thread.senderAddress
-        )
-        showToast(if (isRtl) "گفتگو حذف شد" else "Conversation deleted")
+        scope.launch {
+            val snapshot = viewModel.deleteThreadSnapshot(thread.senderAddress)
+            showUndoSnackbar(if (isRtl) "گفتگو حذف شد" else "Conversation deleted") {
+                viewModel.restoreDeletedThread(snapshot)
+            }
+        }
     }
 
     val unreadInboxCount = remember(uiState.inboxThreads) {
@@ -520,6 +536,30 @@ private fun PayamYarAppContent(
                                 },
                                 onTogglePin = { togglePinSingle(thread.senderAddress) },
                                 onToggleMute = { toggleMuteSingle(thread.senderAddress) },
+                                availableSimLines = uiState.availableSimLines,
+                                selectedSubscriptionId = uiState.selectedThreadSubscriptionId,
+                                onSelectSim = { subId ->
+                                    viewModel.setThreadSubscriptionId(thread.senderAddress, subId)
+                                },
+                                onMarkUnread = {
+                                    viewModel.markThreadUnread(thread.senderAddress)
+                                    viewModel.closeThread()
+                                    showToast(if (isRtl) "به‌عنوان خوانده‌نشده علامت شد" else "Marked as unread")
+                                },
+                                showAddToContacts = uiState.hasContactsPermission &&
+                                    (
+                                        thread.senderName == thread.senderAddress ||
+                                            SmsAddressUtils.looksLikePhoneNumber(thread.senderName)
+                                        ),
+                                onAddToContacts = {
+                                    runCatching {
+                                        context.startActivity(
+                                            SmsContentReader(context).createAddContactIntent(thread.senderAddress)
+                                        )
+                                    }.onFailure {
+                                        showToast("Could not open Contacts")
+                                    }
+                                },
                                 sharedTransitionScope = this@SharedTransitionLayout,
                                 animatedVisibilityScope = this@AnimatedContent
                             )
@@ -635,6 +675,7 @@ private fun PayamYarAppContent(
                                                                 val allSelected = visible.isNotEmpty() && visible.all { it in selectedSenders }
                                                                 onUpdateSelectedSenders(if (allSelected) emptySet() else visible.toSet())
                                                             },
+                                                            onSelectSearchCategory = viewModel::setSearchCategoryFilter,
                                                             sharedTransitionScope = this@SharedTransitionLayout,
                                                             animatedVisibilityScope = this@AnimatedContent
                                                         )
@@ -692,49 +733,43 @@ private fun PayamYarAppContent(
                                                         allMuted = allMuted,
                                                         allArchived = allArchived,
                                                         onPin = {
-                                                            val nextPinned = if (allPinned) {
-                                                                pinnedSenders - selectedSenders
-                                                            } else {
-                                                                pinnedSenders + selectedSenders
-                                                            }
-                                                            onUpdateSenderSets(nextPinned, archivedSenders, mutedSenders)
+                                                            viewModel.bulkSetThreadPinned(selectedSenders, pinned = !allPinned)
                                                             onUpdateSelectedSenders(emptySet())
                                                             showToast(if (allPinned) "Unpinned selected" else "Pinned selected")
                                                         },
                                                         onMute = {
-                                                            val nextMuted = if (allMuted) {
-                                                                mutedSenders - selectedSenders
-                                                            } else {
-                                                                mutedSenders + selectedSenders
-                                                            }
-                                                            onUpdateSenderSets(pinnedSenders, archivedSenders, nextMuted)
+                                                            viewModel.bulkSetThreadMuted(selectedSenders, muted = !allMuted)
                                                             onUpdateSelectedSenders(emptySet())
                                                             showToast(if (allMuted) "Unmuted selected" else "Muted selected")
                                                         },
                                                         onArchive = {
-                                                            val nextArchived = if (allArchived) {
-                                                                archivedSenders - selectedSenders
-                                                            } else {
-                                                                archivedSenders + selectedSenders
-                                                            }
-                                                            onUpdateSenderSets(pinnedSenders, nextArchived, mutedSenders)
+                                                            val addrs = selectedSenders
+                                                            val restoreArchived = allArchived
+                                                            viewModel.bulkSetThreadArchived(addrs, archived = !allArchived)
                                                             onUpdateSelectedSenders(emptySet())
-                                                            showToast(if (allArchived) "Restored selected" else "Archived selected")
+                                                            showUndoSnackbar(
+                                                                if (allArchived) "Restored selected" else "Archived selected"
+                                                            ) {
+                                                                viewModel.bulkSetThreadArchived(addrs, archived = restoreArchived)
+                                                            }
+                                                        },
+                                                        onMarkRead = {
+                                                            viewModel.markSelectedThreadsRead(selectedSenders)
+                                                            onUpdateSelectedSenders(emptySet())
                                                         },
                                                         onDelete = {
-                                                            val count = selectedSenders.size
-                                                            selectedSenders.forEach { addr ->
-                                                                uiState.allThreadsBySender[addr]?.messages?.forEach { m ->
-                                                                    viewModel.deleteMessage(m.id)
+                                                            val addrs = selectedSenders.toList()
+                                                            onUpdateSelectedSenders(emptySet())
+                                                            scope.launch {
+                                                                val snapshots = addrs.associateWith { addr ->
+                                                                    viewModel.deleteThreadSnapshot(addr)
+                                                                }
+                                                                showUndoSnackbar("Deleted ${addrs.size} conversations") {
+                                                                    snapshots.values.forEach { rows ->
+                                                                        viewModel.restoreDeletedThread(rows)
+                                                                    }
                                                                 }
                                                             }
-                                                            onUpdateSenderSets(
-                                                                pinnedSenders - selectedSenders,
-                                                                archivedSenders - selectedSenders,
-                                                                mutedSenders - selectedSenders
-                                                            )
-                                                            onUpdateSelectedSenders(emptySet())
-                                                            showToast("Deleted $count conversations")
                                                         }
                                                     )
                                                 } else {

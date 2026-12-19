@@ -78,4 +78,23 @@ interface SmsDao {
 
     @Query("DELETE FROM classified_sms WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM classified_sms WHERE senderAddress = :senderAddress")
+    suspend fun deleteBySender(senderAddress: String)
+
+    @Query(
+        """
+        SELECT * FROM classified_sms
+        WHERE isOutgoing = 0 AND senderAddress = :senderAddress
+        ORDER BY timestamp DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestIncomingForSender(senderAddress: String): ClassifiedSmsEntity?
+
+    @Query("UPDATE classified_sms SET isRead = :isRead WHERE id = :id")
+    suspend fun setRead(id: Long, isRead: Boolean)
+
+    @Query("UPDATE classified_sms SET senderName = :name WHERE senderAddress = :senderAddress")
+    suspend fun updateSenderNameForAddress(senderAddress: String, name: String)
 }
